@@ -9,7 +9,8 @@ module tb_align;
     parameter real TA = 25.0, TB = 25.0 * (1.0 + 60e-6), TC = 25.0 * (1.0 - 45e-6);
     parameter real DB = 15.3 * 25.0, DC = -12.6 * 25.0, NOISE = 0.25;
     parameter integer CFO_B = 0, CFO_C = 0;
-    parameter integer MS = 9, SETTLE_MS = 6;
+    parameter integer MS = 9, SETTLE_MS = 6, B_STEP = 0;
+    localparam real STEP_AT = 5000000.0;
     reg clk_a = 0, clk_b = 0, clk_c = 0, rst = 1;
     always #(TA / 2) clk_a = ~clk_a;
     always #(TB / 2) clk_b = ~clk_b;
@@ -47,7 +48,7 @@ module tb_align;
     endfunction
     reg [7:0] ra = 0, rb = 0, rc = 0;
     always @(posedge clk_a) ra <= smp(600.0, 0);
-    always @(posedge clk_b) rb <= smp(600.0 - DB, CFO_B);
+    always @(posedge clk_b) rb <= smp(600.0 - DB + ($realtime < STEP_AT ? 0.0 : B_STEP * TA), CFO_B);
     always @(posedge clk_c) rc <= smp(600.0 - DC, CFO_C);
     // the old engines
     wire [7:0] o_ad1, o_ad2, o_b, o_c; wire o_enb, o_enc, o_alb, o_alc;
@@ -66,7 +67,13 @@ module tb_align;
         near = (b0 == a0) || (b1 == a0) || (b0 == a1);
     endfunction
     integer n = 0, ob = 0, oc = 0, nb = 0, nc = 0, oen = 0, nen = 0, t_ob = -1, t_oc = -1, t_nb = -1, t_nc = -1, clk = 0;
+    integer before_step = 0, muted_after_step = 0;
     always @(posedge clk_a) if (!rst) begin
+        if (B_STEP != 0) begin
+            if ($realtime >= STEP_AT - 1000000.0 && $realtime < STEP_AT && n_enb && n_enc)
+                before_step = before_step + 1;
+            if ($realtime >= STEP_AT && !n_enb) muted_after_step = muted_after_step + 1;
+        end
         clk = clk + 1;
         ha[1] <= ha[0]; ha[0] <= o_ad1; hob[1] <= hob[0]; hob[0] <= o_b; hoc[1] <= hoc[0]; hoc[0] <= o_c;
         hnb[1] <= hnb[0]; hnb[0] <= n_b; hnc[1] <= hnc[0]; hnc[0] <= n_c;
@@ -84,6 +91,11 @@ module tb_align;
         #(MS * 1e6);
         $display("RESULT n=%0d old_b=%0d old_c=%0d new_b=%0d new_c=%0d old_en=%0d new_en=%0d lock_ob=%0d lock_oc=%0d lock_nb=%0d lock_nc=%0d",
                  n, ob, oc, nb, nc, oen, nen, t_ob, t_oc, t_nb, t_nc);
+        if (B_STEP != 0) begin
+            $display("step: B+C before=%0d, B muted afterwards=%0d", before_step, muted_after_step);
+            if (before_step < 39600 || muted_after_step == 0 || nen < n * 99 / 100 || nb < n * 45 / 100)
+                $fatal(1, "the combiner failed to re-align after the B delay step");
+        end
         $finish;
     end
 endmodule

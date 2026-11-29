@@ -122,10 +122,13 @@ module lcd_out (
     localparam [9:0] LAG_W = 10'd32, VFRONT = VSTART + NROW;
     wire [9:0]  PT = VFRAME - 10'd2 * ((pal_out ? 10'd20 : 10'd18) + LAG_W);
     wire [9:0]  VT = VFRAME;
-    reg signed [1:0] trim_request, porch_trim;
+    // trim per blank scanline: +-64 clocks near the target (16 lines: ~1 line a
+    // frame), +-256 while far off (~4 lines a frame, the old frame lock's pace)
+    reg signed [2:0] trim_request, porch_trim;
     wire porch_adjust = lv >= VFRONT && lv < VFRONT + 10'd16;
+    wire [10:0] trim_clocks = porch_trim == 3'sd2 || porch_trim == -3'sd2 ? 11'd256 : 11'd64;
     wire [10:0] line_clocks = !porch_adjust || porch_trim == 0 ? HHALF :
-                              porch_trim[1] ? HHALF - 11'd64 : HHALF + 11'd64;
+                              porch_trim[2] ? HHALF - trim_clocks : HHALF + trim_clocks;
 `else
     // HDMI90 Camera / Smooth: 3 frames to 2 NTSC fields, or 9 to 5 PAL fields.
     // At the field start, move the next frame toward PT by up to four lines.
@@ -143,7 +146,7 @@ module lcd_out (
     always @(posedge clk) begin
         if (rst || hz90 == 2'd0 || !locked || pal != pal_out) trim_request <= 0;
         else if (field_ev)
-            trim_request <= eh > 11'sd2 ? 2'sd1 : eh < -11'sd2 ? -2'sd1 : 2'sd0;
+            trim_request <= eh > 11'sd8 ? 3'sd2 : eh > 11'sd2 ? 3'sd1 : eh < -11'sd8 ? -3'sd2 : eh < -11'sd2 ? -3'sd1 : 3'sd0;
         if (rst) porch_trim <= 0;
         else if (end_line && lv == VFRONT - 10'd1) porch_trim <= trim_request;
     end

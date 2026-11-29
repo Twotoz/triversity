@@ -469,17 +469,19 @@ module lcd_out (
         // n+3: blend sums
         begin : blend
             reg [1:0] a; reg [7:0] vr, vg, vb; reg [23:0] bgc, fgc, pnl, m0, m1;
+            reg [2:0] bg;
             vr = {v3[15:11], v3[15:13]}; vg = {v3[10:5], v3[10:9]}; vb = {v3[4:0], v3[4:2]};
             a = g3 ? glyph[{sx3, 1'b0} +: 2] : 2'd0;
             pnl = {{2'b0, vr[7:2]} + 8'd14, {2'b0, vg[7:2]} + 8'd16, {2'b0, vb[7:2]} + 8'd22};
-            case (g3 ? cell3[12:10] : 3'd0)
+            bg = g3 ? cell3[12:10] : 3'd0;
+            case (bg)
                 3'd0: bgc = {vr, vg, vb};
                 3'd1: bgc = pnl;
                 3'd2: bgc = pal8(3'd2);
                 3'd4: bgc = {8'd23, 8'd54, 8'd92};
                 default: bgc = pal8(3'd6);
             endcase
-            fgc = cell3[9:7] == 3'd7 ? pnl : pal8(cell3[9:7]);
+            fgc = bg == 3'd5 ? {8'd23, 8'd54, 8'd92} : cell3[9:7] == 3'd7 ? pnl : pal8(cell3[9:7]);
             // bg * (3 - a) + fg * a as one add: (a[0] ? fg : bg) + 2 (a[1] ? fg : bg)
             m0 = a[0] ? fgc : bgc; m1 = a[1] ? fgc : bgc;
             sr <= {2'b0, m0[23:16]} + {1'b0, m1[23:16], 1'b0};

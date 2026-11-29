@@ -84,7 +84,7 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
                      F_SCANV = 9, F_RECV = 10, F_RXCNT = 11, F_RXROW = 12, F_GAINV = 13, F_AFCV = 14, F_BRIGHTV = 15,
                      F_CALV = 16, F_EDL = 17, F_EDR = 18, F_MODEV = 19,
                      F_ASPV = 20, F_LOGOV = 21, F_LOGO = 22, F_KLOCKV = 23, F_ASYNCV = 24, F_NFILTV = 25, F_HZ90V = 26,
-                     F_BOOTBLD = 27, F_BOOTVER = 28, F_BOOTRX = 29, F_BOOTSD = 30, F_NATIVEV = 31, F_FOCUS = 32, F_QUICK_TITLE = 33, F_QUICK_VALUE = 34;    // gen_osd.py FIELDS
+                     F_BOOTBLD = 27, F_BOOTVER = 28, F_BOOTRX = 29, F_BOOTSD = 30, F_NATIVEV = 31, F_QUICK_TITLE = 32, F_QUICK_VALUE = 33, F_ROW_L = 34, F_ROW_R = 35;    // gen_osd.py FIELDS
     localparam [4:0] ITEM0 = 5'd7;
     // ---- slow clock ---------------------------------------------------------------
     localparam MS = CLK_HZ / 1000;
@@ -491,12 +491,7 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
                 fch = fid == F_CAPL ? G_CAPL : G_CAPR; fgv = 1'b1;
                 ffg = is_edit ? DARKFG : is_sel ? ACCENT : PANELFG;
             end
-            F_FOCUS: begin
-                fch = is_sel && (trail || is_edit) ? G_CHR : SP;
-                fgv = is_sel && trail; ffg = ACCENT;
-                fbv = is_sel && !is_edit && !trail;
-                fbg = BG_BAR;
-            end
+            F_ROW_L, F_ROW_R: fch = !is_sel ? SP : fid == F_ROW_L ? G_CAPL : G_CAPR;
             F_EDL, F_EDR: fch = is_edit ? (fid == F_EDL ? G_CHL : G_CHR) : SP;
             F_LIVECH, F_CHVAL: case (fi)
                 7'd0: fch = channel[5:3] == 3'd0 ? "R" : channel[5:3] == 3'd1 ? "A" : channel[5:3] == 3'd2 ? "B" :
@@ -646,13 +641,14 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
     always @(*) begin
         rfg = fgv ? ffg : tw[15:13];
         rbg = fbv ? fbg : tw[17:16];
-        if (rbg == BG_BAR && fid != F_FOCUS) begin
-            rbg = is_sel && !is_edit && !trail ? BG_BAR : tw_menu ? BG_DARK : BG_PANEL;
+        if (rbg == BG_BAR) begin
+            rbg = is_sel && !trail ? BG_BAR : tw_menu ? BG_DARK : BG_PANEL;
             if (is_sel && rfg == GREY) rfg = WHITE;
-            if (is_edit && tw_menu && tw[15:13] == WHITE) rfg = ACCENT;
         end
     end
-    wire [2:0] cell_bg = tw_nav && rbg == BG_DARK ? 3'd4 : {1'b0, rbg};
+    wire parent_fill = trail && is_sel && tw[17:16] == BG_BAR;
+    wire parent_cap = trail && is_sel && (fid == F_ROW_L || fid == F_ROW_R);
+    wire [2:0] cell_bg = parent_cap ? 3'd5 : parent_fill ? 3'd4 : {1'b0, rbg};
     always @(posedge clk) begin
         osd_we <= !rst; osd_waddr <= wa1; osd_wdata <= {cell_bg, rfg, fch};
     end

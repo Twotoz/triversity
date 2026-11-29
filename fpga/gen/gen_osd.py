@@ -40,7 +40,7 @@ PAL = [(240, 242, 245), (153, 176, 201), (28, 103, 186), (255, 69, 58), (48, 209
 DARK = PAL[6]
 FOLDER_BLUE = (23, 54, 92)
 WHITE, GREY, ACCENT, RED, GREEN, AMBER, DARKFG, PANEL = range(8)
-BG_VIDEO, BG_PANEL, BG_BAR, BG_DARK, BG_FOLDER = range(5)
+BG_VIDEO, BG_PANEL, BG_BAR, BG_DARK, BG_FOLDER, BG_FOLDER_CAP = range(6)
 
 # symbol codes
 CAP_L, CAP_R, C_TL, C_TR, C_BL, C_BR, DIV, DOT, CHEV_L, CHEV_R, ARR_U, ARR_D = range(1, 13)
@@ -57,7 +57,7 @@ BANDS = 'RABEFL'
 FIELDS = ['', 'CAPL', 'CAPR', 'LIVECH', 'REC', 'NOSIG', 'RXBAR', 'VSTD', 'CHVAL', 'SCANV', 'RECV', 'RXCNT',
           'RXROW', 'GAINV', 'AFCV', 'BRIGHTV', 'CALV', 'EDL', 'EDR', 'MODEV', 'ASPV', 'LOGOV', 'LOGO',
           'KLOCKV', 'ASYNCV', 'NFILTV', 'HZ90V',
-          'BOOTBLD', 'BOOTVER', 'BOOTRX', 'BOOTSD', 'NATIVEV', 'FOCUS', 'QUICK_TITLE', 'QUICK_VALUE']
+          'BOOTBLD', 'BOOTVER', 'BOOTRX', 'BOOTSD', 'NATIVEV', 'QUICK_TITLE', 'QUICK_VALUE', 'ROW_L', 'ROW_R']
 FID = {n: i for i, n in enumerate(FIELDS)}
 
 # menu geometry
@@ -259,8 +259,9 @@ class Page:
     def item(self, r, label, value, chevron):
         c0, c1 = P0 + 1, P1 - 1
         self.put(r, c0, ' ' * (c1 - c0 + 1), bg=BG_BAR)
-        self.field(r, c0, 'FOCUS', 1, fg=WHITE, bg=BG_DARK)
-        self.put(r, c0 + 1, label, fg=GREY, bg=BG_BAR)
+        self.field(r, c0, 'ROW_L', 1, fg=ACCENT, bg=BG_DARK)
+        self.field(r, c1, 'ROW_R', 1, fg=ACCENT, bg=BG_DARK)
+        self.put(r, c0 + 2, label, fg=GREY, bg=BG_BAR)
         if chevron:
             self.put(r, c1 - 1, [CHEV_R], fg=ACCENT, bg=BG_DARK)
         if value:
@@ -274,11 +275,12 @@ class Page:
 def navigation_column():
     p = Page()
     p.panel(TOP, BOT, S0, S1)
-    p.put(4, S0 + 2, 'MENU', fg=WHITE, bg=BG_DARK)
+    p.put(5, S0 + 2, 'Browse', fg=WHITE, bg=BG_DARK)
     for i, (name, _) in enumerate(MAIN_ITEMS):
         row = ITEM0 + i
         p.put(row, S0 + 1, ' ' * (S1 - S0 - 1), fg=GREY, bg=BG_BAR)
-        p.field(row, S0 + 1, 'FOCUS', 1, fg=WHITE, bg=BG_DARK)
+        p.field(row, S0 + 1, 'ROW_L', 1, fg=ACCENT, bg=BG_DARK)
+        p.field(row, S1 - 1, 'ROW_R', 1, fg=ACCENT, bg=BG_DARK)
         p.put(row, S0 + 2, name, fg=GREY, bg=BG_BAR)
         if 4 <= i <= 6:
             p.put(row, S1 - 2, [CHEV_R], fg=GREY, bg=BG_BAR)
@@ -295,9 +297,10 @@ def menu_chrome():
     # Middle rows are drawn by the page renderer, with a solid shell behind them.
     for r in range(TOP, BOT + 1):
         p.t[r] = [0] * COLS
+    logo_start = (S0 + SHELL_RIGHT + 1 - LOGO_N) // 2
     for i in range(LOGO_N):
-        p.put(top + 1, S0 + 2 + i, [LOGO0 + i], fg=ACCENT if i < LOGO_BLUE else WHITE, bg=BG_DARK)
-    p.field(top + 1, 43, 'LIVECH', 9, bg=BG_DARK)
+        p.put(top + 1, logo_start + i, [LOGO0 + i], fg=ACCENT if i < LOGO_BLUE else WHITE, bg=BG_DARK)
+    p.field(top + 1, S0 + 2, 'LIVECH', 9, bg=BG_DARK)
     p.field(top + 1, 53, 'VSTD', 8, fg=GREY, bg=BG_DARK)
     p.put(bottom - 1, S0 + 2, [ARR_U, ARR_D] + list(' Move / adjust'), fg=GREY, bg=BG_DARK)
     p.put(bottom - 1, 25, list('Select / hold ') + [ARR_D], fg=WHITE, bg=BG_DARK)
@@ -308,12 +311,12 @@ def menu_chrome():
 
 def quick_entry(cursor):
     label, value = MAIN_ITEMS[cursor]
-    return label.upper(), value
+    return label, value
 
 
 def menu_frame(p, title):
     p.panel(PANE_TOP, PANE_BOTTOM, P0, P1)
-    p.put(TOP + 1, P0 + 2, title.upper(), fg=WHITE, bg=BG_DARK)
+    p.put(5, P0 + 3, title, fg=WHITE, bg=BG_DARK)
 
 
 def pages(h90=False):
@@ -327,8 +330,8 @@ def pages(h90=False):
 
     main = Page()
     main.panel(PANE_TOP, PANE_BOTTOM, P0, P1)
-    main.field(4, P0 + 2, 'QUICK_TITLE', 14, fg=WHITE, bg=BG_DARK)
-    main.field(7, P0 + 2, 'QUICK_VALUE', 12, fg=WHITE, bg=BG_DARK)
+    main.field(5, P0 + 3, 'QUICK_TITLE', 14, fg=WHITE, bg=BG_DARK)
+    main.field(7, P0 + 3, 'QUICK_VALUE', 12, fg=WHITE, bg=BG_DARK)
 
     rx = Page()
     menu_frame(rx, 'Receivers')
@@ -442,8 +445,9 @@ def field_cells(name, w, st, row, sel, edit):
         if edit:
             return [(g, DARKFG, None)]
         return [(g, ACCENT if sel else PANEL, None)]
-    if name == 'FOCUS':
-        return [(CHEV_R if edit else 32, None, BG_BAR if sel and not edit else None)]
+    if name in ('ROW_L', 'ROW_R'):
+        glyph = CAP_L if name == 'ROW_L' else CAP_R
+        return [(glyph if sel else 32, None, None)]
     if name in ('EDL', 'EDR'):
         return [(CHEV_L if name == 'EDL' else CHEV_R, None, None)] if edit else [(32, None, None)]
     if name in ('LIVECH', 'CHVAL'):
@@ -596,8 +600,8 @@ def fill(ps, st):
                         vals += [(32, None, None)] * (n - len(vals))
                 else:
                     vals = field_cells(name, n, st, r, sel, edit)[:n]
-                if fid == FID['FOCUS'] and sel and trail:
-                    vals = [(CHEV_R, ACCENT, BG_DARK)]
+                if name in ('ROW_L', 'ROW_R') and sel and trail:
+                    vals = [(vals[0][0], None, BG_FOLDER_CAP)]
                 assert len(vals) == n, (FIELDS[fid], len(vals), n)
                 for k, (vch, vfg, vbg) in enumerate(vals):
                     cells[r][c + k] = resolve(row[c + k], vch, vfg, vbg, sel, edit, page != 0, trail, nav)
@@ -612,15 +616,12 @@ def resolve(w, ch, fg, bg, sel, edit, menu, trail, nav):
     tbg, tfg = w >> 16, (w >> 13) & 7
     fg = tfg if fg is None else fg
     bg = tbg if bg is None else bg
-    field = (w >> 7) & 63
-    if bg == BG_BAR and field != FID['FOCUS']:
+    if bg == BG_BAR:
         original_bg = BG_DARK if menu else BG_PANEL
-        bg = BG_DARK if edit else BG_BAR if sel and not trail else original_bg
+        bg = BG_BAR if sel and not trail else original_bg
         if sel and fg == GREY:
             fg = WHITE
-        if edit and menu and tfg == WHITE:
-            fg = ACCENT
-    if nav and bg == BG_DARK:
+    if nav and trail and sel and bg == BG_DARK and tbg == BG_BAR:
         bg = BG_FOLDER
     return ch, fg, bg
 
@@ -640,8 +641,8 @@ def render(g, cells, video):
                 ch, fg, bg = cells[y // CH][xc // CW]
             a = g[ch][y % CH][xc % CW] if 0 <= xc < COLS * CW else 0
             panel = (vr // 4 + 14, vg // 4 + 16, vb // 4 + 22)
-            b = [(vr, vg, vb), panel, PAL[ACCENT], DARK, FOLDER_BLUE][bg]
-            f = panel if fg == PANEL else PAL[fg]
+            b = [(vr, vg, vb), panel, PAL[ACCENT], DARK, FOLDER_BLUE, DARK][bg]
+            f = FOLDER_BLUE if bg == BG_FOLDER_CAP else panel if fg == PANEL else PAL[fg]
             px[x, y] = tuple(((b[i] * (3 - a) + f[i] * a) * 171) >> 9 for i in range(3))
     return img
 

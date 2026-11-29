@@ -38,8 +38,9 @@ FONT = os.environ.get('TRI_OSD_FONT', '/usr/share/fonts/truetype/jetbrains-mono/
 # colours (8-bit RGB); 7 is the panel, computed from the video
 PAL = [(240, 242, 245), (153, 176, 201), (28, 103, 186), (255, 69, 58), (48, 209, 88), (255, 176, 32), (8, 19, 34)]
 DARK = PAL[6]
+FOLDER_BLUE = (23, 54, 92)
 WHITE, GREY, ACCENT, RED, GREEN, AMBER, DARKFG, PANEL = range(8)
-BG_VIDEO, BG_PANEL, BG_BAR, BG_DARK = range(4)
+BG_VIDEO, BG_PANEL, BG_BAR, BG_DARK, BG_FOLDER = range(5)
 
 # symbol codes
 CAP_L, CAP_R, C_TL, C_TR, C_BL, C_BR, DIV, DOT, CHEV_L, CHEV_R, ARR_U, ARR_D = range(1, 13)
@@ -567,7 +568,7 @@ def fill(ps, st):
     for r in range(ROWS):
         c = 0
         while c < COLS:
-            nav = side is not None and S0 <= c <= S1
+            nav = side is not None and TOP <= r <= BOT and S0 <= c <= S1
             trail = nav and page != 1
             extra = chrome is not None and (
                 CHROME_ROWS[0] <= r < TOP or BOT < r <= CHROME_ROWS[1]) and S0 <= c <= SHELL_RIGHT
@@ -599,15 +600,15 @@ def fill(ps, st):
                     vals = [(CHEV_R, ACCENT, BG_DARK)]
                 assert len(vals) == n, (FIELDS[fid], len(vals), n)
                 for k, (vch, vfg, vbg) in enumerate(vals):
-                    cells[r][c + k] = resolve(row[c + k], vch, vfg, vbg, sel, edit, page != 0, trail)
+                    cells[r][c + k] = resolve(row[c + k], vch, vfg, vbg, sel, edit, page != 0, trail, nav)
                 c += n
             else:
-                cells[r][c] = resolve(w, ch, None, None, sel, edit, page != 0, trail)
+                cells[r][c] = resolve(w, ch, None, None, sel, edit, page != 0, trail, nav)
                 c += 1
     return cells
 
 
-def resolve(w, ch, fg, bg, sel, edit, menu, trail):
+def resolve(w, ch, fg, bg, sel, edit, menu, trail, nav):
     tbg, tfg = w >> 16, (w >> 13) & 7
     fg = tfg if fg is None else fg
     bg = tbg if bg is None else bg
@@ -619,6 +620,8 @@ def resolve(w, ch, fg, bg, sel, edit, menu, trail):
             fg = WHITE
         if edit and menu and tfg == WHITE:
             fg = ACCENT
+    if nav and bg == BG_DARK:
+        bg = BG_FOLDER
     return ch, fg, bg
 
 
@@ -637,7 +640,7 @@ def render(g, cells, video):
                 ch, fg, bg = cells[y // CH][xc // CW]
             a = g[ch][y % CH][xc % CW] if 0 <= xc < COLS * CW else 0
             panel = (vr // 4 + 14, vg // 4 + 16, vb // 4 + 22)
-            b = [(vr, vg, vb), panel, PAL[ACCENT], DARK][bg]
+            b = [(vr, vg, vb), panel, PAL[ACCENT], DARK, FOLDER_BLUE][bg]
             f = panel if fg == PANEL else PAL[fg]
             px[x, y] = tuple(((b[i] * (3 - a) + f[i] * a) * 171) >> 9 for i in range(3))
     return img

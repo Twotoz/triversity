@@ -33,7 +33,7 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
     input  wire        wide_a,           // vid_sync: the camera signals 16:9
     output reg         osd_we,           // cell RAM write
     output reg  [10:0] osd_waddr,
-    output reg  [11:0] osd_wdata,
+    output reg  [12:0] osd_wdata,
     output reg         dvr,              // record video to the TF card
     output reg         lg,               // write the link log (Record: On = video + log, Log = log only)
     output reg  [1:0]  mode,             // fused C5s: 0 Single (A), 1 Diversity (A+B), 2 Triversity
@@ -652,8 +652,9 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
             if (is_edit && tw_menu && tw[15:13] == WHITE) rfg = ACCENT;
         end
     end
+    wire [2:0] cell_bg = tw_nav && rbg == BG_DARK ? 3'd4 : {1'b0, rbg};
     always @(posedge clk) begin
-        osd_we <= !rst; osd_waddr <= wa1; osd_wdata <= {rbg, rfg, fch};
+        osd_we <= !rst; osd_waddr <= wa1; osd_wdata <= {cell_bg, rfg, fch};
     end
 endmodule
 `default_nettype wire

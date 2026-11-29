@@ -11,7 +11,7 @@ module tb_lcd_field_origin;
     wire de, vs;
     lcd_out dut (.clk(clk), .rst(rst), .line_tog_a(line_tog), .line_info_a(line_info),
                  .field_tog_a(1'b0), .locked_a(1'b1), .pal_a(1'b0), .hmode(2'd0),
-                 .boot(1'b0), .lb_addr(lb_addr), .lb_data(16'd0), .osd_cell(12'd0),
+                 .boot(1'b0), .lb_addr(lb_addr), .lb_data(16'd0), .osd_cell(13'd0),
                  .lcd_de(de), .lcd_vs(vs));
 
     integer bank_rows [0:1], bank_fields [0:1];

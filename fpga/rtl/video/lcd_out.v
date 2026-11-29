@@ -9,7 +9,7 @@
 // each cell {bg, fg, glyph} from the cell RAM, glyphs with 2-bit coverage:
 //   pixel = (bg * (3 - a) + fg * a) / 3     (a = coverage 0..3, x 171 >> 9)
 // bg: video (RGB565 widened to 8 bits a channel), panel (video / 4 + a
-// blue-grey), accent, dark; fg: the palette or
+// blue-grey), accent, dark, folder blue; fg: the palette or
 // the panel. gen_osd.render() is the reference, pixel for pixel.
 // Aspect: hmode picks the column map (hmap.vh, gen_osd.hmaps()): full width,
 // 4:3 in the middle 640 columns (black bars), or Stretch.
@@ -33,7 +33,7 @@ module lcd_out (
     output reg  [10:0] lb_addr,        // line buffer read
     input  wire [15:0] lb_data,        // RGB565
     output reg  [10:0] osd_addr,       // cell RAM read
-    input  wire [11:0] osd_cell,
+    input  wire [12:0] osd_cell,
     output wire        lcd_de,
     output wire        lcd_hs,
     output wire        lcd_vs,
@@ -375,7 +375,7 @@ module lcd_out (
     reg        g1, g2, g3;
     reg [4:0]  ry1, ry2;
     reg [15:0] v3;
-    reg [11:0] cell3;
+    reg [12:0] cell3;
     reg [23:0] glyph;
     reg [9:0]  sr, sg, sb;
     // column map, read one pixel ahead: hq is the map of x
@@ -472,10 +472,11 @@ module lcd_out (
             vr = {v3[15:11], v3[15:13]}; vg = {v3[10:5], v3[10:9]}; vb = {v3[4:0], v3[4:2]};
             a = g3 ? glyph[{sx3, 1'b0} +: 2] : 2'd0;
             pnl = {{2'b0, vr[7:2]} + 8'd14, {2'b0, vg[7:2]} + 8'd16, {2'b0, vb[7:2]} + 8'd22};
-            case (g3 ? cell3[11:10] : 2'd0)
-                2'd0: bgc = {vr, vg, vb};
-                2'd1: bgc = pnl;
-                2'd2: bgc = pal8(3'd2);
+            case (g3 ? cell3[12:10] : 3'd0)
+                3'd0: bgc = {vr, vg, vb};
+                3'd1: bgc = pnl;
+                3'd2: bgc = pal8(3'd2);
+                3'd4: bgc = {8'd23, 8'd54, 8'd92};
                 default: bgc = pal8(3'd6);
             endcase
             fgc = cell3[9:7] == 3'd7 ? pnl : pal8(cell3[9:7]);

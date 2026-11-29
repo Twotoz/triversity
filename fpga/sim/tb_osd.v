@@ -51,8 +51,8 @@ module tb_osd;
     end endtask
     task press; input [4:0] b; begin mark(2'd0, {4'd1, 7'd0, b}); end endtask   // bit 0 UP, 1 SELECT, 2 DOWN, 4 long
     // ---- DUT ----
-    reg [11:0] osd [0:2047];
-    wire osd_we; wire [10:0] osd_waddr, osd_raddr; wire [11:0] osd_wdata; reg [11:0] osd_rdata;
+    reg [12:0] osd [0:2047];
+    wire osd_we; wire [10:0] osd_waddr, osd_raddr; wire [12:0] osd_wdata; reg [12:0] osd_rdata;
     initial for (i = 0; i < 2048; i = i + 1) osd[i] = 0;
     always @(posedge clk) begin if (osd_we) osd[osd_waddr] <= osd_wdata; osd_rdata <= osd[osd_raddr]; end
     wire dvr, boot; wire [1:0] mode;

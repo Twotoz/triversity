@@ -9,7 +9,7 @@ module tb_lcd_raster;
     wire de, hs, vs;
     lcd_out dut (.clk(clk), .rst(rst), .line_tog_a(line_tog), .line_info_a(line_info),
                  .field_tog_a(field_tog), .locked_a(locked), .pal_a(pal), .hmode(2'd1),
-                 .boot(1'b0), .lb_data(16'hf800), .osd_cell(12'd0),
+                 .boot(1'b0), .lb_data(16'hf800), .osd_cell(13'd0),
                  .lcd_de(de), .lcd_hs(hs), .lcd_vs(vs));
 
     integer cycles = 0, frame_count = 0, active_lines = 0, active_pixels = 0;

@@ -247,8 +247,8 @@ module tri_top (
     linebuf u_lb (.wclk(a_gclk), .we(wr_en), .waddr(wr_addr), .wdata(wr_data), .rclk(clk_lcd), .raddr(lb_raddr), .rdata(lb_rdata));
 `endif
     // ---- OSD cell RAM {bg, fg, glyph} (menu writes, lcd_out reads) ----
-    reg  [11:0] osd [0:2047];
-    wire        osd_we; wire [10:0] osd_waddr, osd_raddr; wire [11:0] osd_wdata; reg [11:0] osd_rdata;
+    reg  [12:0] osd [0:2047];
+    wire        osd_we; wire [10:0] osd_waddr, osd_raddr; wire [12:0] osd_wdata; reg [12:0] osd_rdata;
     always @(posedge clk_lcd) begin if (osd_we) osd[osd_waddr] <= osd_wdata; osd_rdata <= osd[osd_raddr]; end
     // ---- menu and link ----
     wire o_de, o_hs, o_vs; wire [4:0] o_r, o_b; wire [5:0] o_g; wire [7:0] px_r, px_g, px_b; wire bl_pwm;

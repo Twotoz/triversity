@@ -25,7 +25,7 @@ module hq_ui #(parameter CLK_HZ = 33750000) (
     input  wire        wide_a,
     output reg         osd_we,
     output reg  [10:0] osd_waddr,
-    output reg  [11:0] osd_wdata,
+    output reg  [12:0] osd_wdata,
     output reg         dvr,
     output wire        lg,               // link log: not in the live view build
     output reg  [1:0]  mode,
@@ -221,6 +221,6 @@ module hq_ui #(parameter CLK_HZ = 33750000) (
 `endif
         end
     end
-    always @(posedge clk) begin osd_we <= !rst; osd_waddr <= wa1; osd_wdata <= {bg, fg, ch}; end
+    always @(posedge clk) begin osd_we <= !rst; osd_waddr <= wa1; osd_wdata <= {1'b0, bg, fg, ch}; end
 endmodule
 `default_nettype wire

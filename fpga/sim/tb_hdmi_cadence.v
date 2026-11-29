@@ -17,7 +17,7 @@ module tb_hdmi_cadence;
     lcd_out dut (.clk(clk), .rst(rst), .line_tog_a(line_tog),
                  .line_info_a({good, line}), .field_tog_a(field_tog),
                  .locked_a(good), .pal_a(pal), .hmode(2'd0), .boot(1'b0),
-                 .lb_addr(addr), .lb_data(pixel), .osd_addr(), .osd_cell(12'd0),
+                 .lb_addr(addr), .lb_data(pixel), .osd_addr(), .osd_cell(13'd0),
                  .lcd_de(de), .lcd_hs(hs), .lcd_vs(vs), .lcd_r(r), .lcd_g(g), .lcd_b(b),
                  .px_r(), .px_g(), .px_b());
     reg [15:0] bank [0:1];

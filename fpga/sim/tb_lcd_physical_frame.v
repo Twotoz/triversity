@@ -6,7 +6,7 @@ module tb_lcd_physical_frame;
     wire de, hs, vs;
     lcd_out dut (.clk(clk), .rst(rst), .line_tog_a(1'b0), .line_info_a(9'd0),
                  .field_tog_a(1'b0), .locked_a(1'b1), .pal_a(1'b0), .hmode(2'd0),
-                 .boot(1'b0), .lb_data(16'd0), .osd_cell(12'd0),
+                 .boot(1'b0), .lb_data(16'd0), .osd_cell(13'd0),
                  .lcd_de(de), .lcd_hs(hs), .lcd_vs(vs));
 
     integer scanlines = 0, active_lines = 0;

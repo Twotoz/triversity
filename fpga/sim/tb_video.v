@@ -14,7 +14,7 @@ module tb_video;
                    .line_tog(line_tog), .line_info(line_info), .field_tog(field_tog), .pal(pal), .locked(locked), .sync_q(sync_q));
     wire [10:0] lb_raddr; wire [15:0] lb_rdata;
     linebuf u_lb (.wclk(clk_a), .we(wr_en), .waddr(wr_addr), .wdata(wr_data), .rclk(clk_l), .raddr(lb_raddr), .rdata(lb_rdata));
-    reg [11:0] osd [0:2047]; wire osd_we; wire [10:0] osd_waddr, osd_raddr; wire [11:0] osd_wdata; reg [11:0] osd_rdata;
+    reg [12:0] osd [0:2047]; wire osd_we; wire [10:0] osd_waddr, osd_raddr; wire [12:0] osd_wdata; reg [12:0] osd_rdata;
     integer i; initial for (i = 0; i < 2048; i = i + 1) begin osd[i] = 0; u_lb.mem[i] = 0; end   // BSRAM powers up as zeros
     always @(posedge clk_l) begin if (osd_we) osd[osd_waddr] <= osd_wdata; osd_rdata <= osd[osd_raddr]; end
     wire bl, boot;

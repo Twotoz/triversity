@@ -56,7 +56,7 @@ fi
 
 # ---- zlib (openFPGALoader reads .gz bitstreams) ----
 if [ ! -f "$P/lib/libz.a" ]; then
-  rm -rf zlib-1.3.1 && curl -fsSL https://zlib.net/fossils/zlib-1.3.1.tar.gz | tar xz
+  rm -rf zlib-1.3.1 && curl -fsSL https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz | tar xz
   (cd zlib-1.3.1 && emconfigure ./configure --prefix="$P" --static && emmake make -j"$(nproc)" install)
 fi
 

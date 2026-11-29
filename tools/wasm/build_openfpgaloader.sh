@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# openFPGALoader for the browser (web/fpga/): libusb (WebUSB backend), libftdi1
+# and openFPGALoader built with emscripten, only what the Tang Nano 20K needs
+# (FTDI-based cable, Gowin). Runs in the emscripten/emsdk container:
+#     tools/wasm/build_openfpgaloader.sh <out_dir>
+# Output: <out_dir>/openfpgaloader.js and .wasm (MODULARIZE, callMain, FS).
+set -euo pipefail
+OUT="$(realpath -m "${1:-web/fpga}")"
+LIBUSB_TAG=v1.0.30
+LIBFTDI_VER=1.5
+OFL_TAG=v1.2.0
+WORK="${WORK:-/tmp/ofl-wasm}"
+P="$WORK/prefix"
+mkdir -p "$WORK" "$P" "$OUT"
+cd "$WORK"
+export PKG_CONFIG_PATH="$P/lib/pkgconfig"
+export EM_PKG_CONFIG_PATH="$PKG_CONFIG_PATH"
+# libusb's WebUSB backend runs its async calls through Asyncify and embind
+COMMON_LDFLAGS="-sASYNCIFY -sALLOW_MEMORY_GROWTH=1 -lembind"
+
+# ---- libusb (WebUSB backend) ----
+if [ ! -f "$P/lib/libusb-1.0.a" ]; then
+  rm -rf libusb && git clone --depth 1 -b "$LIBUSB_TAG" https://github.com/libusb/libusb.git
+  (cd libusb && ./autogen.sh --help >/dev/null 2>&1 || true
+   [ -x configure ] || autoreconf -fi
+   emconfigure ./configure --host=wasm32-unknown-emscripten --prefix="$P" --disable-shared --enable-static \
+     --disable-udev --disable-examples-build --disable-tests-build
+   emmake make -j"$(nproc)" install)
+fi
+
+# ---- libftdi1 ----
+if [ ! -f "$P/lib/libftdi1.a" ]; then
+  rm -rf libftdi1-$LIBFTDI_VER
+  curl -fsSL "https://www.intra2net.com/en/developer/libftdi/download/libftdi1-$LIBFTDI_VER.tar.bz2" | tar xj
+  (cd libftdi1-$LIBFTDI_VER && mkdir -p build && cd build &&
+   emcmake cmake .. -DCMAKE_INSTALL_PREFIX="$P" -DCMAKE_BUILD_TYPE=Release \
+     -DSTATICLIBS=ON -DBUILD_SHARED_LIBS=OFF -DFTDIPP=OFF -DFTDI_EEPROM=OFF -DEXAMPLES=OFF -DPYTHON_BINDINGS=OFF \
+     -DLINK_PYTHON_LIBRARY=OFF -DDOCUMENTATION=OFF -DBUILD_TESTS=OFF \
+     -DLIBUSB_INCLUDE_DIR="$P/include/libusb-1.0" -DLIBUSB_LIBRARIES="$P/lib/libusb-1.0.a" &&
+   emmake make -j"$(nproc)" ftdi1-static && emmake make install || true)
+  # some libftdi1 versions install only the shared target: copy the static one
+  [ -f "$P/lib/libftdi1.a" ] || cp "$(find libftdi1-$LIBFTDI_VER/build -name 'libftdi1.a' | head -1)" "$P/lib/"
+  mkdir -p "$P/include/libftdi1" && cp libftdi1-$LIBFTDI_VER/src/ftdi.h "$P/include/libftdi1/"
+  cat > "$P/lib/pkgconfig/libftdi1.pc" <<EOF
+prefix=$P
+libdir=\${prefix}/lib
+includedir=\${prefix}/include
+Name: libftdi1
+Description: libftdi1 (static, emscripten)
+Version: $LIBFTDI_VER
+Requires: libusb-1.0
+Libs: -L\${libdir} -lftdi1
+Cflags: -I\${includedir}/libftdi1
+EOF
+fi
+
+# ---- openFPGALoader: FTDI cables and Gowin only ----
+rm -rf openFPGALoader && git clone --depth 1 -b "$OFL_TAG" https://github.com/trabucayre/openFPGALoader.git
+cd openFPGALoader && mkdir -p build && cd build
+emcmake cmake .. -DCMAKE_BUILD_TYPE=Release -DBUILD_STATIC=ON -DENABLE_UDEV=OFF -DENABLE_USB_SCAN=OFF \
+  -DENABLE_CABLE_ALL=OFF -DENABLE_FTDI_BASED_CABLE=ON -DENABLE_CMSISDAP=OFF -DENABLE_LIBGPIOD=OFF \
+  -DENABLE_REMOTEBITBANG=OFF -DENABLE_XILINX_VIRTUAL_CABLE_CLIENT=OFF -DENABLE_XILINX_VIRTUAL_CABLE_SERVER=OFF \
+  -DENABLE_VENDORS_ALL=OFF -DENABLE_GOWIN_SUPPORT=ON \
+  -DCMAKE_EXE_LINKER_FLAGS="$COMMON_LDFLAGS -sMODULARIZE=1 -sEXPORT_NAME=OpenFPGALoader -sINVOKE_RUN=0 \
+     -sEXIT_RUNTIME=0 -sENVIRONMENT=web -sEXPORTED_RUNTIME_METHODS=FS,callMain -sFORCE_FILESYSTEM=1 -sUSE_ZLIB=1"
+emmake make -j"$(nproc)" openFPGALoader
+cp openFPGALoader.js "$OUT/openfpgaloader.js"
+cp openFPGALoader.wasm "$OUT/openfpgaloader.wasm"
+ls -la "$OUT"

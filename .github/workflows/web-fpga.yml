@@ -1,0 +1,26 @@
+name: Web FPGA loader
+
+# openFPGALoader for the browser (WebUSB): tools/wasm/build_openfpgaloader.sh in
+# the emscripten container. The web flasher loads web/fpga/openfpgaloader.js;
+# pages.yml downloads this workflow's artifact from main.
+on:
+  push:
+    branches: [main]
+    paths: ["tools/wasm/**", ".github/workflows/web-fpga.yml"]
+  pull_request:
+    paths: ["tools/wasm/**", ".github/workflows/web-fpga.yml", "web/**"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    container: emscripten/emsdk:3.1.74
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: apt-get update && apt-get install -y autoconf automake libtool pkg-config bzip2
+      - name: Build
+        run: bash tools/wasm/build_openfpgaloader.sh web-fpga
+      - uses: actions/upload-artifact@v4
+        with: { name: web-fpga-loader, path: web-fpga/ }

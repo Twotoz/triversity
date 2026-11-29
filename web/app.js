@@ -1,8 +1,9 @@
 // Triversity web flasher: C5 firmware over Web Serial (esptool-js), the FPGA
-// bitstream as a download. Adapted from the C5VRX web flasher (web/app.js of
+// bitstream over WebUSB (fpga.js: openFPGALoader as WebAssembly) or as a download. Adapted from the C5VRX web flasher (web/app.js of
 // https://github.com/Twotoz/C5VRX) by Twotoz and the C5VRX contributors: the
 // download key, the bootloader handshake and the C5 watchdog reset are theirs.
 import { ESPLoader, Transport } from './esptool.js';
+import { programTang, webUsbAvailable } from './fpga.js';
 
 const $ = id => document.getElementById(id);
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -58,14 +59,33 @@ function showRelease() {
   const box = $('fsButtons');
   box.replaceChildren();
   BITSTREAMS.forEach(([name, label], i) => {
-    const a = document.createElement('a');
     const f = asset(rel, name);
-    a.className = i === 0 ? 'action primary' : 'action';
+    const row = document.createElement('div');
+    row.className = 'fs-row';
+    const title = document.createElement('span');
+    title.className = 'fs-name';
+    title.textContent = label;
+    row.appendChild(title);
+    // load (until power-off) and flash straight into the Tang over WebUSB
+    for (const [text, toFlash] of [['Load', false], ['Flash', true]]) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = i === 0 && toFlash ? 'action primary' : 'action';
+      b.textContent = text;
+      b.title = toFlash ? `Write ${name} to the Tang's flash (kept across power-ups)` :
+                          `Load ${name} into the Tang until the next power-up`;
+      b.disabled = !f || !webUsbAvailable();
+      b.addEventListener('click', () => tangProgram(f, label, toFlash));
+      row.appendChild(b);
+    }
+    const a = document.createElement('a');
+    a.className = 'action';
     a.href = f ? assetUrl(f) : '#';
     a.download = '';
-    a.textContent = `${label} (${name})`;
+    a.textContent = 'Download';
     a.toggleAttribute('aria-disabled', !f);
-    box.appendChild(a);
+    row.appendChild(a);
+    box.appendChild(row);
   });
   $('infoName').textContent = rel ? (rel.name || rel.tag) : '-';
   $('infoDate').textContent = rel ? new Date(rel.published_at).toLocaleString() : '-';
@@ -255,5 +275,24 @@ $('btnFlash').addEventListener('click', async () => {
     alert(`Flashing error: ${e.message || e}`);
   } finally { busy = false; updateButtons(); }
 });
+
+// ---- the Tang Nano 20K over WebUSB (fpga.js) ----
+async function tangProgram(f, label, toFlash) {
+  if (busy) return;
+  busy = true; updateButtons(); $('logBox').open = true;
+  try {
+    progress(0, `${label}: downloading`);
+    const bits = await fetchBin(f);
+    log(`${toFlash ? 'Writing' : 'Loading'} ${f.name} (${bits.length} bytes) ${toFlash ? 'to the Tang flash' : 'into the Tang'}…`);
+    await programTang(bits, toFlash, log, (p, t) => progress(Math.min(100, Math.round(p)), `${label}: ${t}`));
+    progress(100, `${label}: done`);
+    log(toFlash ? 'Written to the Tang flash: it starts this build at every power-up.'
+                : 'Loaded: the Tang runs this build until the next power-up.');
+  } catch (e) {
+    log(`Tang: ${e.message || e}`, 'err');
+    if (e && e.name !== 'NotFoundError') alert(`Tang: ${e.message || e}`);
+  } finally { busy = false; updateButtons(); }
+}
+if (!webUsbAvailable()) $('webusbWarning').hidden = false;
 
 loadReleases();

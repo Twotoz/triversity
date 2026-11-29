@@ -3,9 +3,9 @@ name: FPGA
 on:
   push:
     branches: [main]
-    paths: ["fpga/**", "tools/**", ".github/workflows/fpga.yml", ".github/actions/**"]
+    paths: ["fpga/**", "tools/**", "!tools/wasm/**", ".github/workflows/fpga.yml", ".github/actions/**"]
   pull_request:
-    paths: ["fpga/**", "tools/**", ".github/workflows/fpga.yml", ".github/actions/**"]
+    paths: ["fpga/**", "tools/**", "!tools/wasm/**", ".github/workflows/fpga.yml", ".github/actions/**"]
   workflow_dispatch:
     inputs:
       variant:

@@ -317,3 +317,10 @@ summary { cursor: pointer; color: #b0b7c1; min-height: 32px; }
 .calibration-report p, .calibration-report h3 { margin: 0; }
 .calibration-report input, .calibration-report select, .calibration-report textarea { width: 100%; box-sizing: border-box; }
 .calibration-report textarea { resize: vertical; font: inherit; }
+/* the Tang builds: one row each, Load / Flash over WebUSB and the download */
+.fs-table { display: grid; gap: 8px; justify-content: stretch; }
+.fs-row { display: grid; grid-template-columns: minmax(7rem, 1fr) auto auto auto; gap: 8px; align-items: center; }
+.fs-row .fs-name { font-weight: 500; }
+.fs-row a.action { min-height: 44px; display: inline-flex; align-items: center; border: 1px solid var(--line-strong); padding: 10px 16px; color: var(--text); text-decoration: none; white-space: nowrap; }
+.fs-row a.action[aria-disabled] { pointer-events: none; opacity: .5; }
+@media (max-width: 520px) { .fs-row { grid-template-columns: 1fr 1fr 1fr; } .fs-row .fs-name { grid-column: 1 / -1; } }

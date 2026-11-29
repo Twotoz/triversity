@@ -7,10 +7,15 @@ on:
   push:
     branches: [main]
     paths: ["web/**", "tools/prepare_pages.py", ".github/workflows/pages.yml"]
+  workflow_run:                       # a new web FPGA loader on main
+    workflows: ["Web FPGA loader"]
+    branches: [main]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -30,6 +35,12 @@ jobs:
       - name: Site
         env: { GH_TOKEN: "${{ github.token }}" }
         run: python3 tools/prepare_pages.py site
+      - name: Web FPGA loader (openFPGALoader as WebAssembly, the newest from main)
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          id=$(gh run list -R "$GITHUB_REPOSITORY" -w web-fpga.yml -b main -s success -L 1 --json databaseId -q '.[0].databaseId')
+          if [ -n "$id" ]; then gh run download "$id" -R "$GITHUB_REPOSITORY" -n web-fpga-loader -D site/fpga; ls -la site/fpga
+          else echo "no web FPGA loader built yet: the Tang buttons stay without it"; fi
       - uses: actions/upload-pages-artifact@v3
         with: { path: site }
       - id: deployment

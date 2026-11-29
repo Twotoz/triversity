@@ -54,15 +54,21 @@ Cflags: -I\${includedir}/libftdi1
 EOF
 fi
 
+# ---- zlib (openFPGALoader reads .gz bitstreams) ----
+if [ ! -f "$P/lib/libz.a" ]; then
+  rm -rf zlib-1.3.1 && curl -fsSL https://zlib.net/fossils/zlib-1.3.1.tar.gz | tar xz
+  (cd zlib-1.3.1 && emconfigure ./configure --prefix="$P" --static && emmake make -j"$(nproc)" install)
+fi
+
 # ---- openFPGALoader: FTDI cables and Gowin only ----
 rm -rf openFPGALoader && git clone --depth 1 -b "$OFL_TAG" https://github.com/trabucayre/openFPGALoader.git
 cd openFPGALoader && mkdir -p build && cd build
 emcmake cmake .. -DCMAKE_BUILD_TYPE=Release -DBUILD_STATIC=ON -DENABLE_UDEV=OFF -DENABLE_USB_SCAN=OFF \
   -DENABLE_CABLE_ALL=OFF -DENABLE_FTDI_BASED_CABLE=ON -DENABLE_CMSISDAP=OFF -DENABLE_LIBGPIOD=OFF \
   -DENABLE_REMOTEBITBANG=OFF -DENABLE_XILINX_VIRTUAL_CABLE_CLIENT=OFF -DENABLE_XILINX_VIRTUAL_CABLE_SERVER=OFF \
-  -DENABLE_VENDORS_ALL=OFF -DENABLE_GOWIN_SUPPORT=ON \
+  -DENABLE_VENDORS_ALL=OFF -DENABLE_GOWIN_SUPPORT=ON -DZLIB_ROOT="$P" \
   -DCMAKE_EXE_LINKER_FLAGS="$COMMON_LDFLAGS -sMODULARIZE=1 -sEXPORT_NAME=OpenFPGALoader -sINVOKE_RUN=0 \
-     -sEXIT_RUNTIME=0 -sENVIRONMENT=web -sEXPORTED_RUNTIME_METHODS=FS,callMain -sFORCE_FILESYSTEM=1 -sUSE_ZLIB=1"
+     -sEXIT_RUNTIME=1 -sENVIRONMENT=web -sEXPORTED_RUNTIME_METHODS=FS,callMain -sFORCE_FILESYSTEM=1"
 emmake make -j"$(nproc)" openFPGALoader
 cp openFPGALoader.js "$OUT/openfpgaloader.js"
 cp openFPGALoader.wasm "$OUT/openfpgaloader.wasm"

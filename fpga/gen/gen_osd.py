@@ -36,7 +36,7 @@ COLS, ROWS, CW, CH, X0 = 66, 20, 12, 24, 4
 FONT = os.environ.get('TRI_OSD_FONT', '/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-SemiBold.ttf')   # fonts-jetbrains-mono 2.304
 
 # colours (8-bit RGB); 7 is the panel, computed from the video
-PAL = [(240, 242, 245), (142, 149, 160), (0, 88, 242), (255, 69, 58), (48, 209, 88), (255, 176, 32), (16, 18, 22)]
+PAL = [(240, 242, 245), (170, 160, 186), (111, 53, 157), (255, 69, 58), (48, 209, 88), (255, 176, 32), (18, 13, 26)]
 DARK = PAL[6]
 WHITE, GREY, ACCENT, RED, GREEN, AMBER, DARKFG, PANEL = range(8)
 BG_VIDEO, BG_PANEL, BG_BAR, BG_DARK = range(4)
@@ -60,9 +60,9 @@ FIELDS = ['', 'CAPL', 'CAPR', 'LIVECH', 'REC', 'NOSIG', 'RXBAR', 'VSTD', 'CHVAL'
 FID = {n: i for i, n in enumerate(FIELDS)}
 
 # menu geometry
-S0, S1 = 6, 23             # shared status card
-P0, P1 = 25, 58            # panel columns (inclusive)
-TOP, BOT = 3, 16           # panel rows (inclusive)
+S0, S1 = 5, 24             # fixed navigation column
+P0, P1 = 26, 60            # panel columns (inclusive)
+TOP, BOT = 2, 17           # panel rows (inclusive)
 ITEM0 = 7                  # first item row
 MAIN_ITEMS = [('Channel', 'CHVAL'), ('Mode', 'MODEV'), ('Scan', 'SCANV'), ('Record', 'RECV'), ('Receivers', 'RXCNT'),
               ('Signal', None), ('Settings', None), ('Exit', None)]
@@ -256,7 +256,8 @@ class Page:
 
     def item(self, r, label, value, chevron):
         c0, c1 = P0 + 1, P1 - 1
-        self.field(r, c0, 'FOCUS', 1, fg=ACCENT, bg=BG_DARK)
+        self.put(r, c0, ' ' * (c1 - c0 + 1), bg=BG_BAR)
+        self.field(r, c0, 'FOCUS', 1, fg=WHITE, bg=BG_DARK)
         self.put(r, c0 + 1, label, fg=GREY, bg=BG_BAR)
         if chevron:
             self.put(r, c1 - 1, [CHEV_R], fg=ACCENT, bg=BG_DARK)
@@ -272,23 +273,22 @@ def rule(p, r, left, right, colour=GREY):
     p.put(r, left, [DIV] * (right - left + 1), fg=colour, bg=BG_DARK)
 
 
-def status_card():
+def navigation_column():
     p = Page()
     p.panel(TOP, BOT, S0, S1)
     for k in range(LOGO_N):
         p.put(4, S0 + 2 + k, [LOGO0 + k], fg=ACCENT if k < LOGO_BLUE else WHITE, bg=BG_DARK)
     p.put(5, S0 + 2, 'Triversity', fg=WHITE, bg=BG_DARK)
     rule(p, 6, S0 + 2, S1 - 2, ACCENT)
-    p.put(7, S0 + 2, 'CHANNEL', fg=GREY, bg=BG_DARK)
-    p.field(8, S0 + 2, 'LIVECH', 9, bg=BG_DARK)
-    p.put(9, S0 + 2, 'Video', fg=GREY, bg=BG_DARK)
-    p.field(9, S1 - 8, 'VSTD', 8, bg=BG_DARK)
-    p.put(10, S0 + 2, 'Receivers', fg=GREY, bg=BG_DARK)
-    p.field(10, S1 - 3, 'RXCNT', 3, bg=BG_DARK)
-    rule(p, 11, S0 + 2, S1 - 2)
-    p.put(12, S0 + 2, [ARR_U, ARR_D] + list(' Move / edit'), fg=GREY, bg=BG_DARK)
-    p.put(13, S0 + 2, [ARR_D] + list('  Hold: OK'), fg=WHITE, bg=BG_DARK)
-    p.put(14, S0 + 2, [ARR_U] + list('  Hold: Back'), fg=WHITE, bg=BG_DARK)
+    for i, (name, _) in enumerate(MAIN_ITEMS):
+        row = ITEM0 + i
+        p.put(row, S0 + 1, ' ' * (S1 - S0 - 1), fg=GREY, bg=BG_BAR)
+        p.field(row, S0 + 1, 'FOCUS', 1, fg=WHITE, bg=BG_DARK)
+        p.put(row, S0 + 2, name, fg=GREY, bg=BG_BAR)
+        if 4 <= i <= 6:
+            p.put(row, S1 - 2, [CHEV_R], fg=GREY, bg=BG_BAR)
+    rule(p, 15, S0 + 2, S1 - 2)
+    p.put(16, S0 + 2, [ARR_U, ARR_D] + list(' Hold: Back/OK'), fg=GREY, bg=BG_DARK)
     return p
 
 
@@ -308,9 +308,14 @@ def pages(h90=False):
     live.field(18, 51, 'LOGO', 12, fg=WHITE, bg=BG_PANEL)
 
     main = Page()
-    menu_frame(main, 'Receiver menu')
-    for k, (label, val) in enumerate(MAIN_ITEMS):
-        main.item(ITEM0 + k, label, val, chevron=label in ('Receivers', 'Signal', 'Settings'))
+    menu_frame(main, 'Quick controls')
+    for k, (label, val) in enumerate(MAIN_ITEMS[:4]):
+        main.item(ITEM0 + k, label, val, chevron=False)
+    rule(main, 12, P0 + 2, P1 - 2)
+    main.put(13, P0 + 2, 'Video format', fg=GREY, bg=BG_DARK)
+    main.field(13, P1 - 9, 'VSTD', 8, bg=BG_DARK)
+    main.put(14, P0 + 2, 'Receivers online', fg=GREY, bg=BG_DARK)
+    main.field(14, P1 - 4, 'RXCNT', 3, bg=BG_DARK)
 
     rx = Page()
     menu_frame(rx, 'Receivers')
@@ -537,44 +542,50 @@ def field_cells(name, w, st, row, sel, edit):
 
 def fill(ps, st):
     """The cell grid (char, fg, bg) for the state st, as the RTL renders it."""
-    p = ps[st['page']] if st['open'] else ps[0]
     page = st['page'] if st['open'] else 0
+    parent_cursor = {2: 4, 3: 6, 4: 5}.get(page, st['cursor'])
+    preview = {4: 2, 5: 4, 6: 3}.get(parent_cursor, 1) if page == 1 else page
+    p = ps[preview]
     sel_row = ITEM0 + (3 if page == 2 else st['cursor']) if page else (1 if st['toast'] else -1)
     if st.get('boot'):
         p, page, sel_row = boot_page(), 0, -1
-    side = status_card() if page else None
+    side = navigation_column() if page else None
     cells = [[None] * COLS for _ in range(ROWS)]
     for r in range(ROWS):
         c = 0
         while c < COLS:
-            row = side.t[r] if side and S0 <= c <= S1 else p.t[r]
+            nav = side is not None and S0 <= c <= S1
+            trail = nav and page != 1
+            row = side.t[r] if nav else p.t[r]
             w = row[c]
             bg, fg, fid, ch = w >> 16, (w >> 13) & 7, (w >> 7) & 63, w & 127
-            sel = r == sel_row
-            edit = sel and st['edit'] and page in (1, 3)
+            sel = r == ITEM0 + parent_cursor if nav else r == sel_row and (page != 1 or st['edit'])
+            edit = sel and not nav and st['edit'] and page in (1, 3)
             if fid:
                 n = 1
                 while c + n < COLS and (row[c + n] >> 7) & 63 == fid and row[c + n] & 127 == n:
                     n += 1
                 vals = field_cells(FIELDS[fid], n, st, r, sel, edit)
+                if fid == FID['FOCUS'] and sel and trail:
+                    vals = [(CHEV_R, ACCENT, BG_DARK)]
                 assert len(vals) == n, (FIELDS[fid], len(vals), n)
                 for k, (vch, vfg, vbg) in enumerate(vals):
-                    cells[r][c + k] = resolve(row[c + k], vch, vfg, vbg, sel, edit, page != 0)
+                    cells[r][c + k] = resolve(row[c + k], vch, vfg, vbg, sel, edit, page != 0, trail)
                 c += n
             else:
-                cells[r][c] = resolve(w, ch, None, None, sel, edit, page != 0)
+                cells[r][c] = resolve(w, ch, None, None, sel, edit, page != 0, trail)
                 c += 1
     return cells
 
 
-def resolve(w, ch, fg, bg, sel, edit, menu):
+def resolve(w, ch, fg, bg, sel, edit, menu, trail):
     tbg, tfg = w >> 16, (w >> 13) & 7
     fg = tfg if fg is None else fg
     bg = tbg if bg is None else bg
     field = (w >> 7) & 63
     if bg == BG_BAR and field != FID['FOCUS']:
         original_bg = BG_DARK if menu else BG_PANEL
-        bg = BG_DARK if edit else BG_BAR if sel and not menu else original_bg
+        bg = BG_DARK if edit else BG_BAR if sel and not trail else original_bg
         if sel and fg == GREY:
             fg = WHITE
         if edit and menu and tfg == WHITE:
@@ -647,7 +658,7 @@ def emit_pages(ps):
     assert starts[-1] <= 3 * 1024
 
     def compact(template_pages):
-        for p, region in zip(template_pages + [boot_page(), status_card()], regions):
+        for p, region in zip(template_pages + [boot_page(), navigation_column()], regions):
             stored = set(region)
             assert all(not val for r, row in enumerate(p.t) for c, val in enumerate(row)
                        if (r, c) not in stored)

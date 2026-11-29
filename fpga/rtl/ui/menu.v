@@ -18,7 +18,7 @@
 //    ({bg[1:0], fg[2:0], glyph[6:0]}, read by lcd_out.v)
 //  - link frames (c5/main/fpga_link.h) to link_tx.v
 `default_nettype none
-module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
+module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLIDE_STEP_MS = 16) (
     input  wire        clk,
     input  wire        rst,
     input  wire        mk_tog_a,         // markers (clk_a domain): toggle, source C5, payload
@@ -354,6 +354,29 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
 `include "osd_pages.vh"
     reg [10:0] ra; reg [6:0] rc; reg [4:0] rr;      // cell address, column, row
     reg [11:0] template_addr, status_addr;
+    wire [2:0] pg = open ? page : 3'd0;
+    wire [2:0] root_cursor = page == 3'd2 ? 3'd4 : page == 3'd3 ? 3'd6 : page == 3'd4 ? 3'd5 : cursor;
+    wire [2:0] pane = pg != 3'd1 ? pg :
+        cursor == 3'd4 ? 3'd2 : cursor == 3'd5 ? 3'd4 : cursor == 3'd6 ? 3'd3 : 3'd1;
+    reg [2:0] last_page, slide_shift, scan_shift;
+    reg slide_from_right, scan_from_right;
+    reg [4:0] slide_ms;
+    // Change depth immediately, then ease the right column to rest. The
+    // navigation column is stationary and no second cell buffer is needed.
+    always @(posedge clk) begin
+        if (rst || SLIDE_STEP_MS == 0) begin
+            last_page <= 3'd0; slide_shift <= 3'd0; slide_ms <= 5'd0; slide_from_right <= 1'b0;
+        end else if (pg != last_page) begin
+            slide_shift <= pg == 3'd0 ? 3'd0 : 3'd6;
+            slide_from_right <= last_page == 3'd0 || pg != 3'd1;
+            slide_ms <= 5'd0; last_page <= pg;
+        end else if (ms && slide_shift != 3'd0) begin
+            if (slide_ms == SLIDE_STEP_MS - 1) begin
+                slide_shift <= slide_shift == 3'd6 ? 3'd4 : slide_shift - 3'd1;
+                slide_ms <= 5'd0;
+            end else slide_ms <= slide_ms + 5'd1;
+        end
+    end
     localparam [1:0] TEMPLATE_LIVE = 2'd0, TEMPLATE_MENU = 2'd1, TEMPLATE_BOOT = 2'd2;
     reg [1:0] template_kind;
     // Read the shared status card and the active page through one ROM port.
@@ -363,18 +386,23 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
         template_kind == TEMPLATE_MENU ? rr >= PANEL_TOP && rr <= PANEL_BOTTOM && rc >= PANEL_LEFT && rc <= PANEL_RIGHT :
         template_kind == TEMPLATE_BOOT ? rr >= BOOT_TOP && rr <= BOOT_BOTTOM && rc >= BOOT_LEFT && rc <= BOOT_RIGHT :
         (rr == LIVE_ROW_0 || rr == LIVE_ROW_1 || rr == LIVE_ROW_2) && rc >= LIVE_LEFT && rc <= LIVE_RIGHT;
-    reg [17:0] tw_t; reg tw_sel, tw_menu; reg [10:0] wa1; reg [4:0] rr1;
-    wire [17:0] tw = tw_sel ? 18'd0 : tw_t;    // mask outside the stored rectangles after the BRAM read
+    wire slide_panel = template_kind == TEMPLATE_MENU && template_cell;
+    wire [11:0] shift = slide_panel ? {9'd0, scan_shift} : 12'd0;
+    wire panel_gap = slide_panel && (scan_from_right ?
+        rc < PANEL_LEFT + {4'd0, scan_shift} : rc > PANEL_RIGHT - {4'd0, scan_shift});
+    wire [11:0] pane_addr = scan_from_right ? template_addr - shift : template_addr + shift;
+    reg [17:0] tw_t; reg tw_sel, tw_menu, tw_nav, tw_gap; reg [10:0] wa1; reg [4:0] rr1;
+    wire [17:0] tw = tw_sel ? 18'd0 : tw_gap ? 18'h30020 : tw_t;    // mask outside the stored rectangles after the BRAM read
     reg [15:0] fq;
-    wire [2:0] pg = open ? page : 3'd0;
     always @(posedge clk) begin
         if (rst || ra == 11'd1319) begin
             ra <= 11'd0; rc <= 7'd0; rr <= 5'd0;
             status_addr <= TMPL_STATUS;
+            scan_shift <= slide_shift; scan_from_right <= slide_from_right;
             template_kind <= boot ? TEMPLATE_BOOT : pg == 3'd0 ? TEMPLATE_LIVE : TEMPLATE_MENU;
-            template_addr <= boot ? TMPL_BOOT : pg == 3'd1 ? TMPL_FIRST_MENU :
-                             pg == 3'd2 ? TMPL_RECEIVERS : pg == 3'd3 ? TMPL_SETTINGS :
-                             pg == 3'd4 ? TMPL_SIGNAL : 12'd0;
+            template_addr <= boot ? TMPL_BOOT : pane == 3'd1 ? TMPL_FIRST_MENU :
+                             pane == 3'd2 ? TMPL_RECEIVERS : pane == 3'd3 ? TMPL_SETTINGS :
+                             pane == 3'd4 ? TMPL_SIGNAL : 12'd0;
         end else begin
             ra <= ra + 11'd1;
             if (rc == 7'd65) begin rc <= 7'd0; rr <= rr + 5'd1; end
@@ -382,7 +410,8 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
             if (status_cell) status_addr <= status_addr + 12'd1;
             if (template_cell) template_addr <= template_addr + 12'd1;
         end
-        tw_t <= tmpl[status_cell ? status_addr : template_addr];
+        tw_t <= tmpl[status_cell ? status_addr : pane_addr];
+        tw_nav <= status_cell; tw_gap <= panel_gap;
         tw_sel <= !(template_cell || status_cell);
         tw_menu <= template_kind == TEMPLATE_MENU;
         wa1 <= ra; rr1 <= rr; fq <= freq[channel];
@@ -414,8 +443,10 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
     wire [5:0] fid = tw[12:7];
     wire [6:0] fi  = tw[6:0];
     wire [4:0] sel_row = open ? (page == 3'd2 ? ITEM0 + 5'd3 : ITEM0 + {2'b0, cursor}) : (toast_ms != 11'd0 ? 5'd1 : 5'd31);
-    wire       is_sel = rr1 == sel_row;
-    wire       is_edit = is_sel && edit && open;
+    wire       trail = tw_nav && page != 3'd1;
+    wire       is_sel = tw_nav ? rr1 == ITEM0 + {2'b0, root_cursor} :
+        rr1 == sel_row && (!open || page != 3'd1 || edit);
+    wire       is_edit = is_sel && !tw_nav && edit && open;
     wire [1:0] nact = {1'b0, fresh[0]} + {1'b0, fresh[1]} + {1'b0, fresh[2]};
     // per-row C5 (receivers page) and per-slot C5 (live bars)
     wire [1:0] rk  = rr1 - ITEM0;
@@ -447,8 +478,9 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
                 ffg = is_edit ? DARKFG : is_sel ? ACCENT : PANELFG;
             end
             F_FOCUS: begin
-                fch = is_edit ? G_CHR : SP;
-                fbv = is_sel && !is_edit;
+                fch = is_sel && (trail || is_edit) ? G_CHR : SP;
+                fgv = is_sel && trail; ffg = ACCENT;
+                fbv = is_sel && !is_edit && !trail;
                 fbg = BG_BAR;
             end
             F_EDL, F_EDR: fch = is_edit ? (fid == F_EDL ? G_CHL : G_CHR) : SP;
@@ -596,7 +628,7 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
         rfg = fgv ? ffg : tw[15:13];
         rbg = fbv ? fbg : tw[17:16];
         if (rbg == BG_BAR && fid != F_FOCUS) begin
-            rbg = tw_menu || is_edit ? BG_DARK : is_sel ? BG_BAR : BG_PANEL;
+            rbg = is_sel && !is_edit && !trail ? BG_BAR : tw_menu ? BG_DARK : BG_PANEL;
             if (is_sel && rfg == GREY) rfg = WHITE;
             if (is_edit && tw_menu && tw[15:13] == WHITE) rfg = ACCENT;
         end

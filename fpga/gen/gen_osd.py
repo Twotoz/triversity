@@ -64,7 +64,7 @@ S0, S1 = 3, 16             # fixed navigation column
 P0, P1 = 18, 45            # panel columns (inclusive)
 D0, D1 = 47, 62
 TOP, BOT = 3, 16           # panel rows (inclusive)
-CHROME_ROWS = (2, 17)
+CHROME_ROWS = (1, 18)
 ITEM0 = 7                  # first item row
 MAIN_ITEMS = [('Channel', 'CHVAL'), ('Mode', 'MODEV'), ('Scan', 'SCANV'), ('Record', 'RECV'), ('Receivers', 'RXCNT'),
               ('Signal', None), ('Settings', None), ('Exit', None)]
@@ -265,15 +265,10 @@ class Page:
             self.put(r, c1 - 1, [CHEV_R], fg=GREY, bg=BG_BAR)
 
 
-def rule(p, r, left, right, colour=GREY):
-    p.put(r, left, [DIV] * (right - left + 1), fg=colour, bg=BG_DARK)
-
-
 def navigation_column():
     p = Page()
     p.panel(TOP, BOT, S0, S1)
-    p.put(4, S0 + 1, 'BROWSE', fg=WHITE, bg=BG_DARK)
-    rule(p, 5, S0 + 1, S1 - 1, ACCENT)
+    p.put(4, S0 + 2, 'TRIVERSITY', fg=WHITE, bg=BG_DARK)
     for i, (name, _) in enumerate(MAIN_ITEMS):
         row = ITEM0 + i
         p.put(row, S0 + 1, ' ' * (S1 - S0 - 1), fg=GREY, bg=BG_BAR)
@@ -286,28 +281,27 @@ def navigation_column():
 
 def detail_column():
     p = Page()
-    p.panel(CHROME_ROWS[0], CHROME_ROWS[1], S0, D1)
+    top, bottom = CHROME_ROWS
+    p.panel(top, bottom, S0, D1)
+    for r, c, glyph in ((top, S0, C_TL), (top, D1, C_TR),
+                        (bottom, S0, C_BL), (bottom, D1, C_BR)):
+        p.put(r, c, [glyph], fg=DARKFG, bg=BG_VIDEO)
     # The navigation and options columns have their own ROM regions.
     for r in range(TOP, BOT + 1):
         for c in range(S0, D0):
-            if c in (S1 + 1, P1 + 1):
-                p.put(r, c, '|', fg=ACCENT, bg=BG_DARK)
-            else:
+            if c not in (S1 + 1, P1 + 1):
                 p.t[r][c] = 0
     for i in range(LOGO_N):
-        p.put(2, S0 + 1 + i, [LOGO0 + i], fg=ACCENT if i < LOGO_BLUE else WHITE, bg=BG_DARK)
-    p.put(2, S0 + 13, 'TRIVERSITY', fg=WHITE, bg=BG_DARK)
-    p.field(2, 40, 'LIVECH', 9, bg=BG_DARK)
-    p.field(2, 50, 'VSTD', 8, fg=GREY, bg=BG_DARK)
-    p.put(17, S0 + 1, [ARR_U, ARR_D] + list(' Browse / edit'), fg=GREY, bg=BG_DARK)
-    p.put(17, 26, [ARR_D] + list(' Hold to choose'), fg=WHITE, bg=BG_DARK)
-    p.put(17, 46, [ARR_U] + list(' Hold to return'), fg=WHITE, bg=BG_DARK)
+        p.put(top + 1, S0 + 2 + i, [LOGO0 + i], fg=ACCENT if i < LOGO_BLUE else WHITE, bg=BG_DARK)
+    p.field(top + 1, 43, 'LIVECH', 9, bg=BG_DARK)
+    p.field(top + 1, 53, 'VSTD', 8, fg=GREY, bg=BG_DARK)
+    p.put(bottom - 1, S0 + 2, [ARR_U, ARR_D] + list(' Browse / edit'), fg=GREY, bg=BG_DARK)
+    p.put(bottom - 1, 25, list('Select / hold ') + [ARR_D], fg=WHITE, bg=BG_DARK)
+    p.put(bottom - 1, 49, list('Hold ') + [ARR_U] + list(' Back'), fg=GREY, bg=BG_DARK)
 
     p.put(4, D0 + 1, 'DETAIL', fg=WHITE, bg=BG_DARK)
-    rule(p, 5, D0 + 1, D1 - 1, ACCENT)
     p.field(7, D0 + 1, 'DETAIL_TITLE', 14, fg=WHITE, bg=BG_DARK)
     p.field(9, D0 + 1, 'DETAIL_VALUE', 12, fg=WHITE, bg=BG_DARK)
-    rule(p, 11, D0 + 1, D1 - 1)
     p.put(12, D0 + 1, 'RECEIVERS', fg=GREY, bg=BG_DARK)
     p.field(13, D0 + 1, 'RXCNT', 3, bg=BG_DARK)
     return p
@@ -326,7 +320,6 @@ def details(page, cursor, h90=False):
 def menu_frame(p, title):
     p.panel(TOP, BOT, P0, P1)
     p.put(TOP + 1, P0 + 2, title.upper(), fg=WHITE, bg=BG_DARK)
-    rule(p, TOP + 2, P0 + 2, P1 - 2, ACCENT)
 
 
 def pages(h90=False):
@@ -583,7 +576,7 @@ def fill(ps, st, h90=False):
         while c < COLS:
             nav = side is not None and S0 <= c <= S1
             trail = nav and page != 1
-            extra = detail is not None and (r in CHROME_ROWS and S0 <= c <= D1 or
+            extra = detail is not None and ((CHROME_ROWS[0] <= r < TOP or BOT < r <= CHROME_ROWS[1]) and S0 <= c <= D1 or
                                              TOP <= r <= BOT and (D0 <= c <= D1 or c in (S1 + 1, P1 + 1)))
             row = detail.t[r] if extra else side.t[r] if nav else p.t[r]
             w = row[c]
@@ -689,9 +682,9 @@ def emit_pages(ps):
     boot = [(r, c) for r in range(BOOT_ROWS[0], BOOT_ROWS[1] + 1)
             for c in range(BOOT_COLS[0], BOOT_COLS[1] + 1)]
     side = [(r, c) for r in range(TOP, BOT + 1) for c in range(S0, S1 + 1)]
-    extra = ([(CHROME_ROWS[0], c) for c in range(S0, D1 + 1)]
+    extra = ([(r, c) for r in range(CHROME_ROWS[0], TOP) for c in range(S0, D1 + 1)]
              + [(r, c) for r in range(TOP, BOT + 1) for c in (S1 + 1, P1 + 1, *range(D0, D1 + 1))]
-             + [(CHROME_ROWS[1], c) for c in range(S0, D1 + 1)])
+             + [(r, c) for r in range(BOT + 1, CHROME_ROWS[1] + 1) for c in range(S0, D1 + 1)])
     regions = [live] + [panel] * (len(ps) - 1) + [boot, side, extra]
     starts = [0]
     for region in regions:

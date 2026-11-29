@@ -17,7 +17,7 @@ module tb_menu_settings;
     task mark; input [1:0] src; input [15:0] pl; begin
         @(negedge clk); mk_src = src; mk_pl = pl; repeat (4) @(negedge clk); mk_tog = ~mk_tog; repeat (20) @(negedge clk);
     end endtask
-    localparam [4:0] UP = 5'b00001, DOWN = 5'b00100, LONG = 5'b10000;
+    localparam [4:0] UP = 5'b00001, SELECT = 5'b00010, DOWN = 5'b00100, LONG = 5'b10000;
     task press; input [4:0] button; begin
         mark(2'd0, {4'd1, 7'd0, button});
     end endtask
@@ -89,6 +89,12 @@ module tb_menu_settings;
         want(!u.open && u.channel == 9, "hold up closes without changing channel");
         press(UP | LONG);
         want(!u.open && u.channel == 9, "hold up in live view does not retune");
+        press(SELECT);
+        want(u.open && u.page == 1 && u.cursor == 0, "select opens the menu");
+        press(SELECT);
+        want(u.edit, "select activates the focused item");
+        press(SELECT | LONG);
+        want(!u.open && !u.edit, "hold select closes from edit mode");
         if (errs == 0) $display("PASS"); else $display("FAIL (%0d)", errs);
         $finish;
     end

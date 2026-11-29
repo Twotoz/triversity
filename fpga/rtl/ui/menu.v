@@ -383,7 +383,8 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
     wire status_cell = template_kind == TEMPLATE_MENU &&
         rr >= PANEL_TOP && rr <= PANEL_BOTTOM && rc >= STATUS_LEFT && rc <= STATUS_RIGHT;
     wire detail_cell = template_kind == TEMPLATE_MENU &&
-        (((rr == CHROME_TOP || rr == CHROME_BOTTOM) && rc >= STATUS_LEFT && rc <= DETAIL_RIGHT) ||
+        ((((rr >= CHROME_TOP && rr < PANEL_TOP) || (rr > PANEL_BOTTOM && rr <= CHROME_BOTTOM)) &&
+          rc >= STATUS_LEFT && rc <= DETAIL_RIGHT) ||
          (rr >= PANEL_TOP && rr <= PANEL_BOTTOM &&
           ((rc >= DETAIL_LEFT && rc <= DETAIL_RIGHT) || rc == STATUS_RIGHT + 7'd1 || rc == PANEL_RIGHT + 7'd1)));
     wire template_cell =

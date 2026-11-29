@@ -50,46 +50,40 @@ const current = () => releases[parseInt($('release').value, 10)] || null;
 const asset = (rel, name) => rel && rel.assets.find(a => a.name === name);
 const assetUrl = a => a.local_url || a.url;
 const BITSTREAMS = [
-  ['triversity_lcd.fs', 'LCD'], ['triversity_lcd_dvr.fs', 'LCD-DVR'],
-  ['triversity_hdmi.fs', 'HDMI'], ['triversity_hdmi_dvr.fs', 'HDMI-DVR'], ['triversity_hdmi90.fs', 'HDMI90'],
-  ['triversity_lcd_debug.fs', 'LCD-DEBUG'], ['triversity_hdmi_debug.fs', 'HDMI-DEBUG'],
+  ['triversity_lcd.fs', 'LCD', 'The 800x480 RGB LCD, buffered (~3 ms), with the full menu.'],
+  ['triversity_lcd_dvr.fs', 'LCD-DVR', 'The LCD line by line with the HQ DVR (every field as a colour JPEG to the TF card) and a compact OSD.'],
+  ['triversity_hdmi.fs', 'HDMI', 'The HDMI port, 720x480p60 / 720x576p50, with the full menu.'],
+  ['triversity_hdmi_dvr.fs', 'HDMI-DVR', 'HDMI with the HQ DVR and a compact OSD.'],
+  ['triversity_hdmi90.fs', 'HDMI90', 'HDMI at 90 Hz for screens that need it.'],
+  ['triversity_lcd_debug.fs', 'LCD-DEBUG', 'LCD with a live status on the Tang\'s USB serial.'],
+  ['triversity_hdmi_debug.fs', 'HDMI-DEBUG', 'HDMI with a live status on the Tang\'s USB serial.'],
 ];
 const currentFpga = () => releases[parseInt($('fpgaRelease').value, 10)] || null;
-// the standard builds (README "Bitstreams"), from the FPGA section's own version
+const fpgaAsset = () => asset(currentFpga(), $('fpgaBuild').value);
+// the FPGA section: its own version, one build, one button
 function showFpga() {
-  const rel = currentFpga();
-  const box = $('fsButtons');
-  box.replaceChildren();
-  BITSTREAMS.forEach(([name, label], i) => {
-    const f = asset(rel, name);
-    const row = document.createElement('div');
-    row.className = 'fs-row';
-    const title = document.createElement('span');
-    title.className = 'fs-name';
-    title.textContent = label;
-    row.appendChild(title);
-    // load (until power-off) and flash straight into the Tang over WebUSB
-    for (const [text, toFlash] of [['Load', false], ['Flash', true]]) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = i === 0 && toFlash ? 'action primary' : 'action';
-      b.textContent = text;
-      b.title = toFlash ? `Write ${name} to the Tang's flash (kept across power-ups)` :
-                          `Load ${name} into the Tang until the next power-up`;
-      b.disabled = !f || !webUsbAvailable();
-      b.addEventListener('click', () => tangProgram(f, label, toFlash));
-      row.appendChild(b);
-    }
-    const a = document.createElement('a');
-    a.className = 'action';
-    a.href = f ? assetUrl(f) : '#';
-    a.download = '';
-    a.textContent = 'Download';
-    a.toggleAttribute('aria-disabled', !f);
-    row.appendChild(a);
-    box.appendChild(row);
-  });
+  const rel = currentFpga(), sel = $('fpgaBuild'), keep = sel.value;
+  sel.replaceChildren();
+  for (const [name, label] of BITSTREAMS) {
+    if (!asset(rel, name)) continue;
+    const o = document.createElement('option');
+    o.value = name; o.textContent = label;
+    sel.appendChild(o);
+  }
+  if (!sel.options.length) sel.innerHTML = '<option value="">No bitstreams in this version</option>';
+  if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+  showFpgaBuild();
 }
+function showFpgaBuild() {
+  const f = fpgaAsset(), b = BITSTREAMS.find(x => x[0] === $('fpgaBuild').value);
+  $('fpgaBuildInfo').textContent = b ? b[2] : '';
+  $('fpgaDownload').href = f ? assetUrl(f) : '#';
+  $('fpgaDownload').toggleAttribute('aria-disabled', !f);
+  $('btnFpga').textContent = $('fpgaTest').checked ? 'Load into the Tang' : 'Flash FPGA';
+  $('btnFpga').disabled = busy || !f || !webUsbAvailable();
+}
+$('fpgaBuild').addEventListener('change', showFpgaBuild);
+$('fpgaTest').addEventListener('change', showFpgaBuild);
 $('fpgaRelease').addEventListener('change', showFpga);
 function showRelease() {
   const rel = current();
@@ -282,23 +276,40 @@ $('btnFlash').addEventListener('click', async () => {
   } finally { busy = false; updateButtons(); }
 });
 
-// ---- the Tang Nano 20K over WebUSB (fpga.js) ----
-async function tangProgram(f, label, toFlash) {
-  if (busy) return;
-  busy = true; updateButtons(); $('logBox').open = true;
-  try {
-    progress(0, `${label}: downloading`);
-    const bits = await fetchBin(f);
-    log(`${toFlash ? 'Writing' : 'Loading'} ${f.name} (${bits.length} bytes) ${toFlash ? 'to the Tang flash' : 'into the Tang'}…`);
-    await programTang(bits, toFlash, log, (p, t) => progress(Math.min(100, Math.round(p)), `${label}: ${t}`));
-    progress(100, `${label}: done`);
-    log(toFlash ? 'Written to the Tang flash: it starts this build at every power-up.'
-                : 'Loaded: the Tang runs this build until the next power-up.');
-  } catch (e) {
-    log(`Tang: ${e.message || e}`, 'err');
-    if (e && e.name !== 'NotFoundError') alert(`Tang: ${e.message || e}`);
-  } finally { busy = false; updateButtons(); }
+// ---- the Tang Nano 20K over WebUSB (fpga.js), its own progress and log ----
+const fpgaLogEl = $('fpgaLog');
+function fpgaLog(msg, cls) {
+  const line = document.createElement('div');
+  if (cls) line.className = cls;
+  line.textContent = msg;
+  fpgaLogEl.appendChild(line);
+  fpgaLogEl.scrollTop = fpgaLogEl.scrollHeight;
 }
+function fpgaProgress(p, text) {
+  $('fpgaProgress').hidden = false;
+  $('fpgaBar').style.width = `${p}%`;
+  $('fpgaPct').textContent = `${p}%`;
+  if (text) $('fpgaProgressText').textContent = text;
+}
+$('btnFpga').addEventListener('click', async () => {
+  const f = fpgaAsset(), toFlash = !$('fpgaTest').checked;
+  if (busy || !f) return;
+  busy = true; updateButtons(); showFpgaBuild(); $('fpgaLogBox').open = true;
+  try {
+    fpgaProgress(0, 'downloading');
+    const r = await fetch(assetUrl(f));
+    if (!r.ok) throw new Error(`${f.name}: HTTP ${r.status}`);
+    const bits = new Uint8Array(await r.arrayBuffer());
+    fpgaLog(`${toFlash ? 'Writing' : 'Loading'} ${f.name} (${bits.length} bytes)…`);
+    await programTang(bits, toFlash, fpgaLog, (p, t) => fpgaProgress(Math.min(100, Math.round(p)), t));
+    fpgaProgress(100, 'done');
+    fpgaLog(toFlash ? 'Done: the Tang starts this build at every power-up.'
+                    : 'Done: the Tang runs this build until the next power-up.');
+  } catch (e) {
+    fpgaLog(`${e.message || e}`, 'err');
+    if (e && e.name !== 'NotFoundError') alert(`Tang: ${e.message || e}`);
+  } finally { busy = false; updateButtons(); showFpgaBuild(); }
+});
 if (!webUsbAvailable()) $('webusbWarning').hidden = false;
 
 loadReleases();

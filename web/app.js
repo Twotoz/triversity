@@ -33,17 +33,18 @@ async function loadReleases() {
         assets: x.assets.map(a => ({ name: a.name, url: a.browser_download_url })) }));
     } catch { releases = []; }
   }
-  sel.innerHTML = '';
-  if (!releases.length) {
-    sel.innerHTML = '<option>No Triversity builds published yet</option>';
+  for (const s of [sel, $('fpgaRelease')]) {
+    s.innerHTML = '';
+    if (!releases.length) s.innerHTML = '<option>No Triversity builds published yet</option>';
+    releases.forEach((rel, i) => {
+      const o = document.createElement('option');
+      o.value = i;
+      o.textContent = `${rel.tag}${i === 0 ? ' (latest)' : ''}`;
+      s.appendChild(o);
+    });
   }
-  releases.forEach((rel, i) => {
-    const o = document.createElement('option');
-    o.value = i;
-    o.textContent = `${rel.tag}${i === 0 ? ' (latest)' : ''}`;
-    sel.appendChild(o);
-  });
   showRelease();
+  showFpga();
 }
 const current = () => releases[parseInt($('release').value, 10)] || null;
 const asset = (rel, name) => rel && rel.assets.find(a => a.name === name);
@@ -53,9 +54,10 @@ const BITSTREAMS = [
   ['triversity_hdmi.fs', 'HDMI'], ['triversity_hdmi_dvr.fs', 'HDMI-DVR'], ['triversity_hdmi90.fs', 'HDMI90'],
   ['triversity_lcd_debug.fs', 'LCD-DEBUG'], ['triversity_hdmi_debug.fs', 'HDMI-DEBUG'],
 ];
-function showRelease() {
-  const rel = current();
-  // the standard builds (README "Bitstreams"), one download button each
+const currentFpga = () => releases[parseInt($('fpgaRelease').value, 10)] || null;
+// the standard builds (README "Bitstreams"), from the FPGA section's own version
+function showFpga() {
+  const rel = currentFpga();
   const box = $('fsButtons');
   box.replaceChildren();
   BITSTREAMS.forEach(([name, label], i) => {
@@ -87,6 +89,10 @@ function showRelease() {
     row.appendChild(a);
     box.appendChild(row);
   });
+}
+$('fpgaRelease').addEventListener('change', showFpga);
+function showRelease() {
+  const rel = current();
   $('infoName').textContent = rel ? (rel.name || rel.tag) : '-';
   $('infoDate').textContent = rel ? new Date(rel.published_at).toLocaleString() : '-';
   $('infoAssets').textContent = rel ? rel.assets.map(a => a.name).join(', ') : '-';

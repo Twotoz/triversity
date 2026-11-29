@@ -372,7 +372,7 @@ def hw_image(codes, hc, pal, ls, std):
     (levels measured from Y8u per line; PAL U/V averaged with the line before)."""
     Y8u, Ug, Vg = hw_decode(codes, hc, pal)
     p = std == 'PAL'
-    hstart, act = (420, 2080) if p else (376, 2104)
+    hstart, act = (467, 2012) if p else (423, 2036)     # vid_sync HSTART_V / ACT_V (+12: from the true edge)
     lines = {}
     prev = None
     for i in range(len(ls) - 1):

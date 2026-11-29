@@ -230,6 +230,12 @@ module vid_sync (
     // ---- active line ----------------------------------------------------------------
     wire [11:0] HSTART = pal ? 12'd408 : 12'd364;
     wire [11:0] ACT    = pal ? 12'd2080 : 12'd2104;
+    // the live picture with an overscan as goggles and monitors have: 18 of 800
+    // columns off the left, 8 off the right. Cameras start the picture up to
+    // ~1.1 us after the standard's 9.4 us (a black bar at the LCD's left edge,
+    // board and model alike); the right edge needs less. The DVR keeps the full line.
+    wire [11:0] HSTART_V = pal ? 12'd455 : 12'd411;
+    wire [11:0] ACT_V    = pal ? 12'd2012 : 12'd2036;
     reg  [11:0] dda;
     reg  [9:0]  px;
     reg         act, show_cur;
@@ -461,9 +467,9 @@ module vid_sync (
                 vline <= 10'd0; field_tog <= ~field_tog; aidx <= 10'd0; orow_n <= 8'd0;
             end
             // ---- active pixels ----
-            if (act && hc >= HSTART && px < PXN) begin
-                if (dda + {2'd0, PXN} >= ACT) begin
-                    dda <= dda + {2'd0, PXN} - ACT;
+            if (act && hc >= HSTART_V && px < PXN) begin
+                if (dda + {2'd0, PXN} >= ACT_V) begin
+                    dda <= dda + {2'd0, PXN} - ACT_V;
                     p_tick <= 1'b1; p_show <= show_cur; p_row0 <= bank_cur; p_px <= px;
                     p_y <= ny; p_u <= show_u; p_v <= show_v;
                     if ({1'b0, ny} < level_sum[9:1] + {9'd0, level_sum[0]} && low_px != 10'h3ff) low_px <= low_px + 10'd1;

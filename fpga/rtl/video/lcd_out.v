@@ -411,10 +411,10 @@ module lcd_out (
     // palette
     function [23:0] pal8; input [2:0] i;
         case (i)
-            3'd0: pal8 = {8'd240, 8'd242, 8'd245}; 3'd1: pal8 = {8'd170, 8'd160, 8'd186};
-            3'd2: pal8 = {8'd111, 8'd53, 8'd157};    3'd3: pal8 = {8'd255, 8'd69, 8'd58};
+            3'd0: pal8 = {8'd240, 8'd242, 8'd245}; 3'd1: pal8 = {8'd153, 8'd176, 8'd201};
+            3'd2: pal8 = {8'd28, 8'd103, 8'd186};    3'd3: pal8 = {8'd255, 8'd69, 8'd58};
             3'd4: pal8 = {8'd48, 8'd209, 8'd88};   3'd5: pal8 = {8'd255, 8'd176, 8'd32};
-            default: pal8 = {8'd18, 8'd13, 8'd26};
+            default: pal8 = {8'd8, 8'd19, 8'd34};
         endcase
     endfunction
     function [9:0] mul171s9; input [9:0] s; reg [17:0] p; begin

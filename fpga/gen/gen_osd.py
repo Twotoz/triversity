@@ -36,7 +36,7 @@ COLS, ROWS, CW, CH, X0 = 66, 20, 12, 24, 4
 FONT = os.environ.get('TRI_OSD_FONT', '/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-SemiBold.ttf')   # fonts-jetbrains-mono 2.304
 
 # colours (8-bit RGB); 7 is the panel, computed from the video
-PAL = [(240, 242, 245), (170, 160, 186), (111, 53, 157), (255, 69, 58), (48, 209, 88), (255, 176, 32), (18, 13, 26)]
+PAL = [(240, 242, 245), (153, 176, 201), (28, 103, 186), (255, 69, 58), (48, 209, 88), (255, 176, 32), (8, 19, 34)]
 DARK = PAL[6]
 WHITE, GREY, ACCENT, RED, GREEN, AMBER, DARKFG, PANEL = range(8)
 BG_VIDEO, BG_PANEL, BG_BAR, BG_DARK = range(4)
@@ -56,13 +56,15 @@ BANDS = 'RABEFL'
 FIELDS = ['', 'CAPL', 'CAPR', 'LIVECH', 'REC', 'NOSIG', 'RXBAR', 'VSTD', 'CHVAL', 'SCANV', 'RECV', 'RXCNT',
           'RXROW', 'GAINV', 'AFCV', 'BRIGHTV', 'CALV', 'EDL', 'EDR', 'MODEV', 'ASPV', 'LOGOV', 'LOGO',
           'KLOCKV', 'ASYNCV', 'NFILTV', 'HZ90V',
-          'BOOTBLD', 'BOOTVER', 'BOOTRX', 'BOOTSD', 'NATIVEV', 'FOCUS']
+          'BOOTBLD', 'BOOTVER', 'BOOTRX', 'BOOTSD', 'NATIVEV', 'FOCUS', 'DETAIL_TITLE', 'DETAIL_VALUE']
 FID = {n: i for i, n in enumerate(FIELDS)}
 
 # menu geometry
-S0, S1 = 5, 24             # fixed navigation column
-P0, P1 = 26, 60            # panel columns (inclusive)
-TOP, BOT = 2, 17           # panel rows (inclusive)
+S0, S1 = 3, 16             # fixed navigation column
+P0, P1 = 18, 45            # panel columns (inclusive)
+D0, D1 = 47, 62
+TOP, BOT = 3, 16           # panel rows (inclusive)
+CHROME_ROWS = (2, 17)
 ITEM0 = 7                  # first item row
 MAIN_ITEMS = [('Channel', 'CHVAL'), ('Mode', 'MODEV'), ('Scan', 'SCANV'), ('Record', 'RECV'), ('Receivers', 'RXCNT'),
               ('Signal', None), ('Settings', None), ('Exit', None)]
@@ -245,8 +247,6 @@ class Page:
         for r in range(r0, r1 + 1):
             for c in range(c0, c1 + 1):
                 self.t[r][c] = self.word(BG_DARK, WHITE, 0, 32)
-        for r, c, g in ((r0, c0, C_TL), (r0, c1, C_TR), (r1, c0, C_BL), (r1, c1, C_BR)):
-            self.t[r][c] = self.word(BG_VIDEO, DARKFG, 0, g)
 
     def bar(self, r, c0, c1, bg_caps):
         self.field(r, c0, 'CAPL', 1, bg=bg_caps)
@@ -262,11 +262,7 @@ class Page:
         if chevron:
             self.put(r, c1 - 1, [CHEV_R], fg=ACCENT, bg=BG_DARK)
         if value:
-            w = W_VAL[value]
-            vc = c1 - 2 - w
-            self.field(r, vc - 2, 'EDL', 1, fg=ACCENT, bg=BG_BAR)
-            self.field(r, vc, value, w, fg=WHITE, bg=BG_BAR)
-            self.field(r, vc + w + 1, 'EDR', 1, fg=ACCENT, bg=BG_BAR)
+            self.put(r, c1 - 1, [CHEV_R], fg=GREY, bg=BG_BAR)
 
 
 def rule(p, r, left, right, colour=GREY):
@@ -276,10 +272,8 @@ def rule(p, r, left, right, colour=GREY):
 def navigation_column():
     p = Page()
     p.panel(TOP, BOT, S0, S1)
-    for k in range(LOGO_N):
-        p.put(4, S0 + 2 + k, [LOGO0 + k], fg=ACCENT if k < LOGO_BLUE else WHITE, bg=BG_DARK)
-    p.put(5, S0 + 2, 'Triversity', fg=WHITE, bg=BG_DARK)
-    rule(p, 6, S0 + 2, S1 - 2, ACCENT)
+    p.put(4, S0 + 1, 'BROWSE', fg=WHITE, bg=BG_DARK)
+    rule(p, 5, S0 + 1, S1 - 1, ACCENT)
     for i, (name, _) in enumerate(MAIN_ITEMS):
         row = ITEM0 + i
         p.put(row, S0 + 1, ' ' * (S1 - S0 - 1), fg=GREY, bg=BG_BAR)
@@ -287,9 +281,46 @@ def navigation_column():
         p.put(row, S0 + 2, name, fg=GREY, bg=BG_BAR)
         if 4 <= i <= 6:
             p.put(row, S1 - 2, [CHEV_R], fg=GREY, bg=BG_BAR)
-    rule(p, 15, S0 + 2, S1 - 2)
-    p.put(16, S0 + 2, [ARR_U, ARR_D] + list(' Hold: Back/OK'), fg=GREY, bg=BG_DARK)
     return p
+
+
+def detail_column():
+    p = Page()
+    p.panel(CHROME_ROWS[0], CHROME_ROWS[1], S0, D1)
+    # The navigation and options columns have their own ROM regions.
+    for r in range(TOP, BOT + 1):
+        for c in range(S0, D0):
+            if c in (S1 + 1, P1 + 1):
+                p.put(r, c, '|', fg=ACCENT, bg=BG_DARK)
+            else:
+                p.t[r][c] = 0
+    for i in range(LOGO_N):
+        p.put(2, S0 + 1 + i, [LOGO0 + i], fg=ACCENT if i < LOGO_BLUE else WHITE, bg=BG_DARK)
+    p.put(2, S0 + 13, 'TRIVERSITY', fg=WHITE, bg=BG_DARK)
+    p.field(2, 40, 'LIVECH', 9, bg=BG_DARK)
+    p.field(2, 50, 'VSTD', 8, fg=GREY, bg=BG_DARK)
+    p.put(17, S0 + 1, [ARR_U, ARR_D] + list(' Browse / edit'), fg=GREY, bg=BG_DARK)
+    p.put(17, 26, [ARR_D] + list(' Hold to choose'), fg=WHITE, bg=BG_DARK)
+    p.put(17, 46, [ARR_U] + list(' Hold to return'), fg=WHITE, bg=BG_DARK)
+
+    p.put(4, D0 + 1, 'DETAIL', fg=WHITE, bg=BG_DARK)
+    rule(p, 5, D0 + 1, D1 - 1, ACCENT)
+    p.field(7, D0 + 1, 'DETAIL_TITLE', 14, fg=WHITE, bg=BG_DARK)
+    p.field(9, D0 + 1, 'DETAIL_VALUE', 12, fg=WHITE, bg=BG_DARK)
+    rule(p, 11, D0 + 1, D1 - 1)
+    p.put(12, D0 + 1, 'RECEIVERS', fg=GREY, bg=BG_DARK)
+    p.field(13, D0 + 1, 'RXCNT', 3, bg=BG_DARK)
+    return p
+
+
+def details(page, cursor, h90=False):
+    if page == 2:
+        return ('RECEIVERS', 'RXCNT')
+    items = {
+        1: MAIN_ITEMS, 3: SET_ITEMS_H90 if h90 else SET_ITEMS, 4: SIG_ITEMS
+    }.get(page, ())
+    label, value = items[cursor] if cursor < len(items) else ('', None)
+    return label.replace(' (EXP)', '').upper(), value
 
 
 def menu_frame(p, title):
@@ -311,20 +342,15 @@ def pages(h90=False):
     menu_frame(main, 'Quick controls')
     for k, (label, val) in enumerate(MAIN_ITEMS[:4]):
         main.item(ITEM0 + k, label, val, chevron=False)
-    rule(main, 12, P0 + 2, P1 - 2)
-    main.put(13, P0 + 2, 'Video format', fg=GREY, bg=BG_DARK)
-    main.field(13, P1 - 9, 'VSTD', 8, bg=BG_DARK)
-    main.put(14, P0 + 2, 'Receivers online', fg=GREY, bg=BG_DARK)
-    main.field(14, P1 - 4, 'RXCNT', 3, bg=BG_DARK)
 
     rx = Page()
     menu_frame(rx, 'Receivers')
-    hdr = [32] * 30
+    hdr = [32] * 28
     for col, word in ((0, 'RX'), (4, 'Signal'), (12, 'C/N'), (17, 'Gain'), (23, 'State')):
         hdr[col:col + len(word)] = map(ord, word)
-    rx.put(ITEM0 - 1, P0 + 3, hdr, fg=GREY, bg=BG_DARK)
+    rx.put(ITEM0 - 1, P0, hdr, fg=GREY, bg=BG_DARK)
     for k in range(3):
-        rx.field(ITEM0 + k, P0 + 3, 'RXROW', 30, fg=WHITE, bg=BG_DARK)
+        rx.field(ITEM0 + k, P0, 'RXROW', 28, fg=WHITE, bg=BG_DARK)
     rx.item(ITEM0 + 3, 'Back', None, chevron=False)
 
     st = Page()
@@ -540,7 +566,7 @@ def field_cells(name, w, st, row, sel, edit):
     raise KeyError(name)
 
 
-def fill(ps, st):
+def fill(ps, st, h90=False):
     """The cell grid (char, fg, bg) for the state st, as the RTL renders it."""
     page = st['page'] if st['open'] else 0
     parent_cursor = {2: 4, 3: 6, 4: 5}.get(page, st['cursor'])
@@ -550,22 +576,34 @@ def fill(ps, st):
     if st.get('boot'):
         p, page, sel_row = boot_page(), 0, -1
     side = navigation_column() if page else None
+    detail = detail_column() if page else None
     cells = [[None] * COLS for _ in range(ROWS)]
     for r in range(ROWS):
         c = 0
         while c < COLS:
             nav = side is not None and S0 <= c <= S1
             trail = nav and page != 1
-            row = side.t[r] if nav else p.t[r]
+            extra = detail is not None and (r in CHROME_ROWS and S0 <= c <= D1 or
+                                             TOP <= r <= BOT and (D0 <= c <= D1 or c in (S1 + 1, P1 + 1)))
+            row = detail.t[r] if extra else side.t[r] if nav else p.t[r]
             w = row[c]
             bg, fg, fid, ch = w >> 16, (w >> 13) & 7, (w >> 7) & 63, w & 127
-            sel = r == ITEM0 + parent_cursor if nav else r == sel_row and (page != 1 or st['edit'])
+            sel = False if extra else r == ITEM0 + parent_cursor if nav else r == sel_row and (page != 1 or st['edit'])
             edit = sel and not nav and st['edit'] and page in (1, 3)
             if fid:
                 n = 1
                 while c + n < COLS and (row[c + n] >> 7) & 63 == fid and row[c + n] & 127 == n:
                     n += 1
-                vals = field_cells(FIELDS[fid], n, st, r, sel, edit)
+                name = FIELDS[fid]
+                if name in ('DETAIL_TITLE', 'DETAIL_VALUE'):
+                    label, value = details(page, st['cursor'], h90)
+                    if name == 'DETAIL_TITLE':
+                        vals = [(ord(ch), None, None) for ch in label.ljust(n)]
+                    else:
+                        vals = field_cells(value, W_VAL[value], st, r, False, False) if value else []
+                        vals += [(32, None, None)] * (n - len(vals))
+                else:
+                    vals = field_cells(name, n, st, r, sel, edit)[:n]
                 if fid == FID['FOCUS'] and sel and trail:
                     vals = [(CHEV_R, ACCENT, BG_DARK)]
                 assert len(vals) == n, (FIELDS[fid], len(vals), n)
@@ -651,14 +689,17 @@ def emit_pages(ps):
     boot = [(r, c) for r in range(BOOT_ROWS[0], BOOT_ROWS[1] + 1)
             for c in range(BOOT_COLS[0], BOOT_COLS[1] + 1)]
     side = [(r, c) for r in range(TOP, BOT + 1) for c in range(S0, S1 + 1)]
-    regions = [live] + [panel] * (len(ps) - 1) + [boot, side]
+    extra = ([(CHROME_ROWS[0], c) for c in range(S0, D1 + 1)]
+             + [(r, c) for r in range(TOP, BOT + 1) for c in (S1 + 1, P1 + 1, *range(D0, D1 + 1))]
+             + [(CHROME_ROWS[1], c) for c in range(S0, D1 + 1)])
+    regions = [live] + [panel] * (len(ps) - 1) + [boot, side, extra]
     starts = [0]
     for region in regions:
         starts.append(starts[-1] + len(region))
     assert starts[-1] <= 3 * 1024
 
     def compact(template_pages):
-        for p, region in zip(template_pages + [boot_page(), navigation_column()], regions):
+        for p, region in zip(template_pages + [boot_page(), navigation_column(), detail_column()], regions):
             stored = set(region)
             assert all(not val for r, row in enumerate(p.t) for c, val in enumerate(row)
                        if (r, c) not in stored)
@@ -670,13 +711,15 @@ def emit_pages(ps):
              f'reg [17:0] tmpl [0:{len(normal) - 1}];',
              f"localparam [11:0] TMPL_FIRST_MENU = 12'd{starts[1]}, TMPL_RECEIVERS = 12'd{starts[2]},",
              f"                   TMPL_SETTINGS = 12'd{starts[3]}, TMPL_SIGNAL = 12'd{starts[4]},",
-             f"                   TMPL_BOOT = 12'd{starts[5]}, TMPL_STATUS = 12'd{starts[6]};",
+             f"                   TMPL_BOOT = 12'd{starts[5]}, TMPL_STATUS = 12'd{starts[6]}, TMPL_DETAIL = 12'd{starts[7]};",
              f"localparam [6:0] LIVE_LEFT = 7'd{LIVE_COLS[0]}, LIVE_RIGHT = 7'd{LIVE_COLS[1]},",
              f"                 STATUS_LEFT = 7'd{S0}, STATUS_RIGHT = 7'd{S1},",
+             f"                 DETAIL_LEFT = 7'd{D0}, DETAIL_RIGHT = 7'd{D1},",
              f"                 PANEL_LEFT = 7'd{P0}, PANEL_RIGHT = 7'd{P1},",
              f"                 BOOT_LEFT = 7'd{BOOT_COLS[0]}, BOOT_RIGHT = 7'd{BOOT_COLS[1]};",
              "localparam [4:0] " + ', '.join(f"LIVE_ROW_{i} = 5'd{r}" for i, r in enumerate(LIVE_ROWS)) + ';',
              f"localparam [4:0] PANEL_TOP = 5'd{TOP}, PANEL_BOTTOM = 5'd{BOT},",
+             f"                 CHROME_TOP = 5'd{CHROME_ROWS[0]}, CHROME_BOTTOM = 5'd{CHROME_ROWS[1]},",
              f"                 BOOT_TOP = 5'd{BOOT_ROWS[0]}, BOOT_BOTTOM = 5'd{BOOT_ROWS[1]};",
              'initial begin']
     i = 0
@@ -695,6 +738,20 @@ def emit_pages(ps):
         lines.append('`endif')
         i = end
     lines.extend(freq_lines() + ['end'])
+    lines += ['function [121:0] detail_entry; input [2:0] page, cursor;',
+              '    case ({page, cursor})']
+    for page, count in [(1, 8), (2, 1), (3, 7), (4, 5)]:
+        for cursor in range(count):
+            label, value = details(page, cursor)
+            assert len(label) <= 14
+            def row(l, v):
+                return f"""        6'd{page * 8 + cursor}: detail_entry = {{"{l:<14}", 4'd{W_VAL.get(v, 0)}, 6'd{FID.get(v, 0)}}};"""
+            h = details(page, cursor, h90=True)
+            if (label, value) == h:
+                lines.append(row(label, value))
+            else:
+                lines += ['`ifdef TRI_MENU_H90', row(*h), '`else', row(label, value), '`endif']
+    lines += ["""        default: detail_entry = {"              ", 10'd0};""", '    endcase', 'endfunction']
     (RTL / 'osd_pages.vh').write_text('\n'.join(lines) + '\n')
 
 

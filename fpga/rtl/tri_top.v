@@ -97,12 +97,8 @@ module tri_top (
     iq_cap u_capc (.clk(c_gclk), .d(word(c_d)), .q(cap_c), .sel(), .jumps0(), .jumps1());
     always @(posedge a_gclk) ra <= cap_a;
     // ---- resets ----
-    reg [1:0] bs = 2'b00; reg [11:0] por = 12'd0;
-    wire rst = ~por[11];
-    always @(posedge a_gclk) begin
-        bs <= {bs[0], 1'b1};                                 // power-on reset only (S1 is DOWN)
-        if (!bs[1]) por <= 12'd0; else if (!por[11]) por <= por + 12'd1;
-    end
+    wire rst;
+    iq_clock_reset u_iq_reset (.clk_iq(a_gclk), .clk_ui(clk_lcd), .rst(rst));
     reg [1:0] bl2 = 2'b00; reg [15:0] porl = 16'd0;
     wire rst_l = ~porl[15];
     always @(posedge clk_lcd) begin

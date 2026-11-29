@@ -18,6 +18,7 @@ def main():
             subprocess.run(["vvp", "-n", target], check=True)
 
         run("tb_field_grid", ["-DTRI_DEBUG"], "vid_sync.v")   # DEBUG: the fields-a-second counters too
+        run("tb_iq_clock_reset", [], "iq_clock_reset.v")
         for ppm in (200, -200):
             run("tb_hdmi_cadence", ["-DTRI_HDMI", "-DTRI_HMAPCALC", f"-Ptb_hdmi_cadence.PPM={ppm}"], "lcd_out.v")
 

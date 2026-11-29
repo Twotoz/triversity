@@ -145,13 +145,14 @@ module lcd_out (
     wire signed [10:0] eh = e0 > $signed({2'b0, VFRAME[9:1]}) ? e0 - $signed({1'b0, VFRAME}) :
                             e0 < -$signed({2'b0, VFRAME[9:1]}) ? e0 + $signed({1'b0, VFRAME}) : e0;
 `ifdef TRI_LCDBUF
-    // the frame start's offset in clocks (a line counted as 1024: only the fine tier uses it)
-    wire signed [20:0] ec = {{10{eh[10]}}, eh} * 21'sd1024 + $signed({10'd0, hc});
+    // the frame start more than 128 clocks late / early (the fine tier)
+    wire fine_late  = eh > 11'sd0 || (eh == 11'sd0 && hc > 11'd128);
+    wire fine_early = eh < -11'sd1 || (eh == -11'sd1 && hc < line_clocks - 11'd128);
     always @(posedge clk) begin
         if (rst || hz90 == 2'd0 || !locked || pal != pal_out) trim_request <= 0;
         else if (field_ev)
-            trim_request <= eh > 11'sd8 ? 3'sd3 : eh > 11'sd2 ? 3'sd2 : ec > 21'sd128 ? 3'sd1 :
-                            eh < -11'sd8 ? -3'sd3 : eh < -11'sd2 ? -3'sd2 : ec < -21'sd128 ? -3'sd1 : 3'sd0;
+            trim_request <= eh > 11'sd8 ? 3'sd3 : eh > 11'sd2 ? 3'sd2 : fine_late ? 3'sd1 :
+                            eh < -11'sd8 ? -3'sd3 : eh < -11'sd2 ? -3'sd2 : fine_early ? -3'sd1 : 3'sd0;
         if (rst) porch_trim <= 0;
         else if (end_line && lv == VFRONT - 10'd1) porch_trim <= trim_request;
     end

@@ -37,6 +37,7 @@ fi
 # DEBUG=1: the live status on the Tang Nano's USB serial (rtl/io/log_uart.v), for bench and test
 # flights; not in the normal builds, which are full (the LCD live build no longer placed with it)
 [ "${DEBUG:-0}" = 1 ] && [ "${HDMI90:-0}" != 1 ] && DEF="$DEF -DTRI_DEBUG"
+DEF="$DEF ${XDEF:-}"
 # IQTRACE=1: simultaneous combiner inputs over the USB UART at 1 Mbaud.
 [ "${IQTRACE:-0}" = 1 ] && DEF="$DEF -DTRI_IQTRACE"
 # the start-up screen shows the build's git commit

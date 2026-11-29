@@ -149,10 +149,14 @@ module lcd_out (
     wire fine_late  = eh > 11'sd0 || (eh == 11'sd0 && hc > 11'd128);
     wire fine_early = eh < -11'sd1 || (eh == -11'sd1 && hc < line_clocks - 11'd128);
     always @(posedge clk) begin
+`ifdef TRI_NOTRIM
+        trim_request <= 0;      // test: the frame lock off, the panel free-running
+`else
         if (rst || hz90 == 2'd0 || !locked || pal != pal_out) trim_request <= 0;
         else if (field_ev)
             trim_request <= eh > 11'sd8 ? 3'sd3 : eh > 11'sd2 ? 3'sd2 : fine_late ? 3'sd1 :
                             eh < -11'sd8 ? -3'sd3 : eh < -11'sd2 ? -3'sd2 : fine_early ? -3'sd1 : 3'sd0;
+`endif
         if (rst) porch_trim <= 0;
         else if (end_line && lv == VFRONT - 10'd1) porch_trim <= trim_request;
     end

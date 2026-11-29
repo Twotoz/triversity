@@ -17,6 +17,10 @@ module tb_menu_settings;
     task mark; input [1:0] src; input [15:0] pl; begin
         @(negedge clk); mk_src = src; mk_pl = pl; repeat (4) @(negedge clk); mk_tog = ~mk_tog; repeat (20) @(negedge clk);
     end endtask
+    localparam [4:0] UP = 5'b00001, DOWN = 5'b00100, LONG = 5'b10000;
+    task press; input [4:0] button; begin
+        mark(2'd0, {4'd1, 7'd0, button});
+    end endtask
     integer errs = 0;
     task want; input cond; input [8*48-1:0] what; begin
         if (!cond) begin errs = errs + 1; $display("FAIL %0s: s=%h t=%0d s_set=%b model=%0d afc=%b g_set=%b", what, menu_s, menu_t, s_set, gain_model, afc, g_set); end
@@ -39,6 +43,34 @@ module tb_menu_settings;
         rst = 1; repeat (5) @(negedge clk); rst = 0; repeat (10) @(negedge clk);
         mark(2'd2, {4'd7, 1'b0, 3'd0, 8'h00});
         want(menu_s == 8'hBF && menu_t == 3'd7 && s_set, "nothing stored: defaults kept, armed");
+        // Use only UP / DOWN markers from the C5. Wake the boot timer without
+        // simulating the whole one-second splash.
+        force u.boot_ms = 12'd1000;
+        repeat (1100) @(negedge clk);
+        release u.boot_ms;
+        want(!u.boot && !u.open, "live view before the first hold");
+        press(DOWN | LONG);
+        want(u.open && u.page == 1 && u.cursor == 0 && !u.edit, "hold down opens menu");
+        press(UP);
+        want(u.cursor == 7, "up wraps to the last row");
+        press(DOWN);
+        press(DOWN | LONG);
+        want(u.edit && u.channel == 8, "hold down edits the channel");
+        press(UP);
+        want(u.channel == 9, "short up changes the value");
+        press(UP | LONG);
+        want(u.open && !u.edit && u.channel == 9, "hold up leaves live edit");
+        repeat (5) press(DOWN);
+        press(DOWN | LONG);
+        want(u.page == 4 && u.cursor == 0, "hold down enters Signal");
+        press(DOWN | LONG);
+        want(!klock && u.page == 4, "hold down toggles Keep lock");
+        press(UP | LONG);
+        want(u.open && u.page == 1 && u.cursor == 5, "hold up restores the parent row");
+        press(UP | LONG);
+        want(!u.open && u.channel == 9, "hold up closes without changing channel");
+        press(UP | LONG);
+        want(!u.open && u.channel == 9, "hold up in live view does not retune");
         if (errs == 0) $display("PASS"); else $display("FAIL (%0d)", errs);
         $finish;
     end

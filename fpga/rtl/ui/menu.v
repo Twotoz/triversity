@@ -84,7 +84,7 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
                      F_SCANV = 9, F_RECV = 10, F_RXCNT = 11, F_RXROW = 12, F_GAINV = 13, F_AFCV = 14, F_BRIGHTV = 15,
                      F_CALV = 16, F_EDL = 17, F_EDR = 18, F_MODEV = 19,
                      F_ASPV = 20, F_LOGOV = 21, F_LOGO = 22, F_KLOCKV = 23, F_ASYNCV = 24, F_NFILTV = 25, F_HZ90V = 26,
-                     F_BOOTBLD = 27, F_BOOTVER = 28, F_BOOTRX = 29, F_BOOTSD = 30, F_NATIVEV = 31;    // gen_osd.py FIELDS
+                     F_BOOTBLD = 27, F_BOOTVER = 28, F_BOOTRX = 29, F_BOOTSD = 30, F_NATIVEV = 31, F_FOCUS = 32;    // gen_osd.py FIELDS
     localparam [4:0] ITEM0 = 5'd7;
     // ---- slow clock ---------------------------------------------------------------
     localparam MS = CLK_HZ / 1000;
@@ -194,7 +194,10 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
     // start-up screen: at least 1 s, then until there is video (or SELECT), at most 3 s
     reg  [11:0] boot_ms; reg bskip;
     wire [3:0] b  = btn_ev ? btn : s2_ev ? s2_btn : 4'b0100;       // bit 0 UP, 1 SELECT, 2 DOWN, 3 long
-    wire       up = b[0], sel = b[1] && !b[3], dn = b[2], hold = b[1] && b[3];
+    // Arrow-only controls use the C5's existing 600 ms hold markers.
+    wire       up = b[0] && !b[3], dn = b[2] && !b[3];
+    wire       sel = (b[1] && !b[3]) || (b[2] && b[3]);
+    wire       back = b[0] && b[3], hold = b[1] && b[3];
     wire [5:0] ch_next = channel == 6'd47 ? 6'd0 : channel + 6'd1;
     wire [5:0] ch_prev = channel == 6'd0 ? 6'd47 : channel - 6'd1;
     wire [3:0] n_items = page == 3'd2 ? 4'd1 : page == 3'd4 ? 4'd5 : page == 3'd1 ? 4'd8 : 4'd7;
@@ -272,7 +275,14 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
                     else if (up && !scanning) begin channel <= ch_next; toast_ms <= 11'd2000; end
                     else if (dn && !scanning) begin channel <= ch_prev; toast_ms <= 11'd2000; end
                 end else if (hold) begin open <= 1'b0; edit <= 1'b0; end
-                else if (edit) begin                                   // change the value live
+                else if (back) begin
+                    if (edit) edit <= 1'b0;
+                    else if (page == 3'd1) open <= 1'b0;
+                    else begin
+                        page <= 3'd1;
+                        cursor <= page == 3'd2 ? 3'd4 : page == 3'd4 ? 3'd5 : 3'd6;
+                    end
+                end else if (edit) begin                                   // change the value live
                     if (sel) edit <= 1'b0;
                     else if (page == 3'd1 && cursor == 3'd0) channel <= up ? ch_next : dn ? ch_prev : channel;
                     else if (page == 3'd1) begin
@@ -343,9 +353,12 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
     reg [15:0] freq [0:47];
 `include "osd_pages.vh"
     reg [10:0] ra; reg [6:0] rc; reg [4:0] rr;      // cell address, column, row
-    reg [11:0] template_addr;
+    reg [11:0] template_addr, status_addr;
     localparam [1:0] TEMPLATE_LIVE = 2'd0, TEMPLATE_MENU = 2'd1, TEMPLATE_BOOT = 2'd2;
     reg [1:0] template_kind;
+    // Read the shared status card and the active page through one ROM port.
+    wire status_cell = template_kind == TEMPLATE_MENU &&
+        rr >= PANEL_TOP && rr <= PANEL_BOTTOM && rc >= STATUS_LEFT && rc <= STATUS_RIGHT;
     wire template_cell =
         template_kind == TEMPLATE_MENU ? rr >= PANEL_TOP && rr <= PANEL_BOTTOM && rc >= PANEL_LEFT && rc <= PANEL_RIGHT :
         template_kind == TEMPLATE_BOOT ? rr >= BOOT_TOP && rr <= BOOT_BOTTOM && rc >= BOOT_LEFT && rc <= BOOT_RIGHT :
@@ -357,6 +370,7 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
     always @(posedge clk) begin
         if (rst || ra == 11'd1319) begin
             ra <= 11'd0; rc <= 7'd0; rr <= 5'd0;
+            status_addr <= TMPL_STATUS;
             template_kind <= boot ? TEMPLATE_BOOT : pg == 3'd0 ? TEMPLATE_LIVE : TEMPLATE_MENU;
             template_addr <= boot ? TMPL_BOOT : pg == 3'd1 ? TMPL_FIRST_MENU :
                              pg == 3'd2 ? TMPL_RECEIVERS : pg == 3'd3 ? TMPL_SETTINGS :
@@ -365,10 +379,11 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
             ra <= ra + 11'd1;
             if (rc == 7'd65) begin rc <= 7'd0; rr <= rr + 5'd1; end
             else rc <= rc + 7'd1;
+            if (status_cell) status_addr <= status_addr + 12'd1;
             if (template_cell) template_addr <= template_addr + 12'd1;
         end
-        tw_t <= tmpl[template_addr];
-        tw_sel <= !template_cell;
+        tw_t <= tmpl[status_cell ? status_addr : template_addr];
+        tw_sel <= !(template_cell || status_cell);
         tw_menu <= template_kind == TEMPLATE_MENU;
         wa1 <= ra; rr1 <= rr; fq <= freq[channel];
     end
@@ -430,6 +445,11 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
             F_CAPL, F_CAPR: begin
                 fch = fid == F_CAPL ? G_CAPL : G_CAPR; fgv = 1'b1;
                 ffg = is_edit ? DARKFG : is_sel ? ACCENT : PANELFG;
+            end
+            F_FOCUS: begin
+                fch = is_edit ? G_CHR : SP;
+                fbv = is_sel && !is_edit;
+                fbg = BG_BAR;
             end
             F_EDL, F_EDR: fch = is_edit ? (fid == F_EDL ? G_CHL : G_CHR) : SP;
             F_LIVECH, F_CHVAL: case (fi)
@@ -575,10 +595,10 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
     always @(*) begin
         rfg = fgv ? ffg : tw[15:13];
         rbg = fbv ? fbg : tw[17:16];
-        if (rbg == BG_BAR) begin
-            rbg = is_sel ? (is_edit ? BG_DARK : BG_BAR) : (tw_menu ? BG_DARK : BG_PANEL);
-            if (is_sel && !is_edit && rfg == GREY) rfg = WHITE;
-            if (is_edit && rfg == GREY) rfg = ACCENT;
+        if (rbg == BG_BAR && fid != F_FOCUS) begin
+            rbg = tw_menu || is_edit ? BG_DARK : is_sel ? BG_BAR : BG_PANEL;
+            if (is_sel && rfg == GREY) rfg = WHITE;
+            if (is_edit && tw_menu && tw[15:13] == WHITE) rfg = ACCENT;
         end
     end
     always @(posedge clk) begin

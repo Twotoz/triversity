@@ -56,11 +56,12 @@ BANDS = 'RABEFL'
 FIELDS = ['', 'CAPL', 'CAPR', 'LIVECH', 'REC', 'NOSIG', 'RXBAR', 'VSTD', 'CHVAL', 'SCANV', 'RECV', 'RXCNT',
           'RXROW', 'GAINV', 'AFCV', 'BRIGHTV', 'CALV', 'EDL', 'EDR', 'MODEV', 'ASPV', 'LOGOV', 'LOGO',
           'KLOCKV', 'ASYNCV', 'NFILTV', 'HZ90V',
-          'BOOTBLD', 'BOOTVER', 'BOOTRX', 'BOOTSD', 'NATIVEV']
+          'BOOTBLD', 'BOOTVER', 'BOOTRX', 'BOOTSD', 'NATIVEV', 'FOCUS']
 FID = {n: i for i, n in enumerate(FIELDS)}
 
 # menu geometry
-P0, P1 = 5, 38            # panel columns (inclusive)
+S0, S1 = 6, 23             # shared status card
+P0, P1 = 25, 58            # panel columns (inclusive)
 TOP, BOT = 3, 16           # panel rows (inclusive)
 ITEM0 = 7                  # first item row
 MAIN_ITEMS = [('Channel', 'CHVAL'), ('Mode', 'MODEV'), ('Scan', 'SCANV'), ('Record', 'RECV'), ('Receivers', 'RXCNT'),
@@ -255,26 +256,46 @@ class Page:
 
     def item(self, r, label, value, chevron):
         c0, c1 = P0 + 1, P1 - 1
-        self.put(r, c0, ' ' * (c1 - c0 + 1), bg=BG_BAR)
-        self.put(r, c0 + 1, label, fg=WHITE, bg=BG_BAR)
+        self.field(r, c0, 'FOCUS', 1, fg=ACCENT, bg=BG_DARK)
+        self.put(r, c0 + 1, label, fg=GREY, bg=BG_BAR)
         if chevron:
-            self.put(r, c1 - 1, [CHEV_R], fg=GREY, bg=BG_BAR)
+            self.put(r, c1 - 1, [CHEV_R], fg=ACCENT, bg=BG_DARK)
         if value:
             w = W_VAL[value]
             vc = c1 - 2 - w
             self.field(r, vc - 2, 'EDL', 1, fg=ACCENT, bg=BG_BAR)
-            self.field(r, vc, value, w, fg=GREY, bg=BG_BAR)
+            self.field(r, vc, value, w, fg=WHITE, bg=BG_BAR)
             self.field(r, vc + w + 1, 'EDR', 1, fg=ACCENT, bg=BG_BAR)
 
 
-def menu_frame(p, title, right=None):
+def rule(p, r, left, right, colour=GREY):
+    p.put(r, left, [DIV] * (right - left + 1), fg=colour, bg=BG_DARK)
+
+
+def status_card():
+    p = Page()
+    p.panel(TOP, BOT, S0, S1)
+    for k in range(LOGO_N):
+        p.put(4, S0 + 2 + k, [LOGO0 + k], fg=ACCENT if k < LOGO_BLUE else WHITE, bg=BG_DARK)
+    p.put(5, S0 + 2, 'Triversity', fg=WHITE, bg=BG_DARK)
+    rule(p, 6, S0 + 2, S1 - 2, ACCENT)
+    p.put(7, S0 + 2, 'CHANNEL', fg=GREY, bg=BG_DARK)
+    p.field(8, S0 + 2, 'LIVECH', 9, bg=BG_DARK)
+    p.put(9, S0 + 2, 'Video', fg=GREY, bg=BG_DARK)
+    p.field(9, S1 - 8, 'VSTD', 8, bg=BG_DARK)
+    p.put(10, S0 + 2, 'Receivers', fg=GREY, bg=BG_DARK)
+    p.field(10, S1 - 3, 'RXCNT', 3, bg=BG_DARK)
+    rule(p, 11, S0 + 2, S1 - 2)
+    p.put(12, S0 + 2, [ARR_U, ARR_D] + list(' Move / edit'), fg=GREY, bg=BG_DARK)
+    p.put(13, S0 + 2, [ARR_D] + list('  Hold: OK'), fg=WHITE, bg=BG_DARK)
+    p.put(14, S0 + 2, [ARR_U] + list('  Hold: Back'), fg=WHITE, bg=BG_DARK)
+    return p
+
+
+def menu_frame(p, title):
     p.panel(TOP, BOT, P0, P1)
-    p.put(TOP + 1, P0 + 2, title, fg=WHITE, bg=BG_DARK)
-    if right:
-        p.field(TOP + 1, P1 - 1 - right[1], right[0], right[1], fg=GREY, bg=BG_DARK)
-    for c in range(P0 + 2, P1 - 1):
-        p.t[TOP + 2][c] = Page.word(BG_DARK, GREY, 0, DIV)
-    p.put(BOT - 1, P0 + 2, [ARR_U, ARR_D] + list(' Move  ') + [DOT] + list(' Select'), fg=GREY, bg=BG_DARK)
+    p.put(TOP + 1, P0 + 2, title.upper(), fg=WHITE, bg=BG_DARK)
+    rule(p, TOP + 2, P0 + 2, P1 - 2, ACCENT)
 
 
 def pages(h90=False):
@@ -287,7 +308,7 @@ def pages(h90=False):
     live.field(18, 51, 'LOGO', 12, fg=WHITE, bg=BG_PANEL)
 
     main = Page()
-    menu_frame(main, 'Triversity', ('VSTD', 8))
+    menu_frame(main, 'Receiver menu')
     for k, (label, val) in enumerate(MAIN_ITEMS):
         main.item(ITEM0 + k, label, val, chevron=label in ('Receivers', 'Signal', 'Settings'))
 
@@ -403,6 +424,8 @@ def field_cells(name, w, st, row, sel, edit):
         if edit:
             return [(g, DARKFG, None)]
         return [(g, ACCENT if sel else PANEL, None)]
+    if name == 'FOCUS':
+        return [(CHEV_R if edit else 32, None, BG_BAR if sel and not edit else None)]
     if name in ('EDL', 'EDR'):
         return [(CHEV_L if name == 'EDL' else CHEV_R, None, None)] if edit else [(32, None, None)]
     if name in ('LIVECH', 'CHVAL'):
@@ -519,22 +542,24 @@ def fill(ps, st):
     sel_row = ITEM0 + (3 if page == 2 else st['cursor']) if page else (1 if st['toast'] else -1)
     if st.get('boot'):
         p, page, sel_row = boot_page(), 0, -1
+    side = status_card() if page else None
     cells = [[None] * COLS for _ in range(ROWS)]
     for r in range(ROWS):
         c = 0
         while c < COLS:
-            w = p.t[r][c]
+            row = side.t[r] if side and S0 <= c <= S1 else p.t[r]
+            w = row[c]
             bg, fg, fid, ch = w >> 16, (w >> 13) & 7, (w >> 7) & 63, w & 127
             sel = r == sel_row
             edit = sel and st['edit'] and page in (1, 3)
             if fid:
                 n = 1
-                while c + n < COLS and (p.t[r][c + n] >> 7) & 63 == fid and p.t[r][c + n] & 127 == n:
+                while c + n < COLS and (row[c + n] >> 7) & 63 == fid and row[c + n] & 127 == n:
                     n += 1
                 vals = field_cells(FIELDS[fid], n, st, r, sel, edit)
                 assert len(vals) == n, (FIELDS[fid], len(vals), n)
                 for k, (vch, vfg, vbg) in enumerate(vals):
-                    cells[r][c + k] = resolve(p.t[r][c + k], vch, vfg, vbg, sel, edit, page != 0)
+                    cells[r][c + k] = resolve(row[c + k], vch, vfg, vbg, sel, edit, page != 0)
                 c += n
             else:
                 cells[r][c] = resolve(w, ch, None, None, sel, edit, page != 0)
@@ -546,11 +571,13 @@ def resolve(w, ch, fg, bg, sel, edit, menu):
     tbg, tfg = w >> 16, (w >> 13) & 7
     fg = tfg if fg is None else fg
     bg = tbg if bg is None else bg
-    if bg == BG_BAR:
-        bg = BG_DARK if edit else BG_BAR if sel else BG_DARK if menu else BG_PANEL
-        if sel and not edit:
-            fg = WHITE if fg == GREY else fg
-        if edit and fg == GREY:
+    field = (w >> 7) & 63
+    if bg == BG_BAR and field != FID['FOCUS']:
+        original_bg = BG_DARK if menu else BG_PANEL
+        bg = BG_DARK if edit else BG_BAR if sel and not menu else original_bg
+        if sel and fg == GREY:
+            fg = WHITE
+        if edit and menu and tfg == WHITE:
             fg = ACCENT
     return ch, fg, bg
 
@@ -612,14 +639,15 @@ def emit_pages(ps):
     panel = [(r, c) for r in range(TOP, BOT + 1) for c in range(P0, P1 + 1)]
     boot = [(r, c) for r in range(BOOT_ROWS[0], BOOT_ROWS[1] + 1)
             for c in range(BOOT_COLS[0], BOOT_COLS[1] + 1)]
-    regions = [live] + [panel] * (len(ps) - 1) + [boot]
+    side = [(r, c) for r in range(TOP, BOT + 1) for c in range(S0, S1 + 1)]
+    regions = [live] + [panel] * (len(ps) - 1) + [boot, side]
     starts = [0]
     for region in regions:
         starts.append(starts[-1] + len(region))
     assert starts[-1] <= 3 * 1024
 
     def compact(template_pages):
-        for p, region in zip(template_pages + [boot_page()], regions):
+        for p, region in zip(template_pages + [boot_page(), status_card()], regions):
             stored = set(region)
             assert all(not val for r, row in enumerate(p.t) for c, val in enumerate(row)
                        if (r, c) not in stored)
@@ -631,8 +659,9 @@ def emit_pages(ps):
              f'reg [17:0] tmpl [0:{len(normal) - 1}];',
              f"localparam [11:0] TMPL_FIRST_MENU = 12'd{starts[1]}, TMPL_RECEIVERS = 12'd{starts[2]},",
              f"                   TMPL_SETTINGS = 12'd{starts[3]}, TMPL_SIGNAL = 12'd{starts[4]},",
-             f"                   TMPL_BOOT = 12'd{starts[5]};",
+             f"                   TMPL_BOOT = 12'd{starts[5]}, TMPL_STATUS = 12'd{starts[6]};",
              f"localparam [6:0] LIVE_LEFT = 7'd{LIVE_COLS[0]}, LIVE_RIGHT = 7'd{LIVE_COLS[1]},",
+             f"                 STATUS_LEFT = 7'd{S0}, STATUS_RIGHT = 7'd{S1},",
              f"                 PANEL_LEFT = 7'd{P0}, PANEL_RIGHT = 7'd{P1},",
              f"                 BOOT_LEFT = 7'd{BOOT_COLS[0]}, BOOT_RIGHT = 7'd{BOOT_COLS[1]};",
              "localparam [4:0] " + ', '.join(f"LIVE_ROW_{i} = 5'd{r}" for i, r in enumerate(LIVE_ROWS)) + ';',

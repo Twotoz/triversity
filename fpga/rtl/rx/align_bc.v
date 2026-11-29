@@ -106,7 +106,8 @@ module align_bc #(parameter HAS_C = 1) (
     genvar witness;
     generate for (witness = 0; witness < 1 + HAS_C; witness = witness + 1) begin : carrier
         align_carrier_valid u_valid (
-            .clk(clk_a), .rst(rst_a || !en[witness]), .a(a1), .b(t0[witness]),
+            .clk(clk_a), .rst(rst_a || !en[witness]),
+            .a({a1[7], a1[3]}), .b({t0[witness][7], t0[witness][3]}),
             .lost(signal_lost[witness])
         );
     end endgenerate
@@ -410,68 +411,45 @@ endmodule
 // the modulation matcher searches or verifies the other lane.
 module align_carrier_valid (
     input wire clk, rst,
-    input wire [7:0] a, b,
+    input wire [1:0] a, b,   // I and Q sign bits
     output wire lost
 );
-    function signed [8:0] cell_value;
-        input [2:0] code;
-        cell_value = {{4{code[2]}}, code, 2'b10};
-    endfunction
-    function [7:0] cell_power;
-        input [2:0] code;
-        case (code[2] ? ~code[1:0] : code[1:0])
-            2'd0: cell_power = 8'd4;
-            2'd1: cell_power = 8'd36;
-            2'd2: cell_power = 8'd100;
-            default: cell_power = 8'd196;
-        endcase
-    endfunction
-    wire [8:0] ai = cell_value(a[7:5]), aq = cell_value(a[3:1]);
-    wire [8:0] bi = cell_value(b[7:5]), bq = cell_value(b[3:1]);
-    wire [17:0] p_ii, p_qq, p_qi, p_iq;
-    mul9 u_ii (.a(ai), .b(bi), .y(p_ii));
-    mul9 u_qq (.a(aq), .b(bq), .y(p_qq));
-    mul9 u_qi (.a(aq), .b(bi), .y(p_qi));
-    mul9 u_iq (.a(ai), .b(bq), .y(p_iq));
-
-    reg signed [10:0] pr, pi;
-    reg [9:0] po;
+    // The conjugate product of two quadrant vectors is one of +1, -1,
+    // +j, -j after normalizing by two. Limit the integration to 32 samples
+    // so a difference in carrier frequency has little time to rotate it.
+    wire same_i = a[1] == b[1], same_q = a[0] == b[0];
+    wire real_axis = same_i == same_q;
+    wire signed [6:0] re = !real_axis ? 7'sd0 : same_i ? 7'sd1 : -7'sd1;
+    wire signed [6:0] im = real_axis ? 7'sd0 : a[0] == b[1] ? 7'sd1 : -7'sd1;
+    reg signed [6:0] xr, xi;
     reg [9:0] count;
+    reg [10:0] mag_sum;
     reg started;
-    reg signed [14:0] xr, xi;
-    reg [14:0] bp;
-    reg [19:0] mag_sum, power_sum;
     reg [1:0] miss;
-    wire [14:0] ar = xr[14] ? -xr : xr, ai_abs = xi[14] ? -xi : xi;
-    wire [14:0] magnitude = ar > ai_abs ? ar + (ai_abs >> 1) : ai_abs + (ar >> 1);
-    wire [19:0] total_mag = mag_sum + magnitude, total_power = power_sum + bp;
-    wire weak_carrier = total_mag <= (total_power >> 3) + (total_power >> 4);
+    wire [6:0] abs_r = xr[6] ? -xr : xr, abs_i = xi[6] ? -xi : xi;
+    wire [6:0] magnitude = abs_r > abs_i ? abs_r + (abs_i >> 1) : abs_i + (abs_r >> 1);
+    wire [10:0] total_mag = mag_sum + {4'd0, magnitude};
+    // The largest possible sum is 1024. Revoke eligibility after three
+    // consecutive weak windows. The FM matcher grants it independently.
+    wire weak_carrier = total_mag <= 11'd384;
     assign lost = miss == 2'd3;
 
     always @(posedge clk) begin
-        pr <= p_ii[10:0] + p_qq[10:0];
-        pi <= p_qi[10:0] - p_iq[10:0];
-        po <= {2'd0, cell_power(a[7:5])} + {2'd0, cell_power(a[3:1])} +
-              {2'd0, cell_power(b[7:5])} + {2'd0, cell_power(b[3:1])};
         if (rst) begin
             count <= 0; started <= 0;
-            xr <= 0; xi <= 0; bp <= 0;
-            mag_sum <= 0; power_sum <= 0; miss <= 0;
+            xr <= 0; xi <= 0; mag_sum <= 0; miss <= 0;
         end else begin
             count <= count + 1'b1;
             if (count[4:0] == 0) begin
-                xr <= pr; xi <= pi; bp <= {5'd0, po};
+                xr <= re; xi <= im;
                 if (count == 0) begin
                     if (started) miss <= weak_carrier ? miss + 1'b1 : 2'd0;
                     started <= 1;
-                    mag_sum <= 0; power_sum <= 0;
-                end else begin
-                    mag_sum <= total_mag; power_sum <= total_power;
-                end
+                    mag_sum <= 0;
+                end else mag_sum <= total_mag;
             end else begin
-                xr <= xr + {{4{pr[10]}}, pr};
-                xi <= xi + {{4{pi[10]}}, pi};
-                bp <= bp + {5'd0, po};
+                xr <= xr + re;
+                xi <= xi + im;
             end
         end
     end

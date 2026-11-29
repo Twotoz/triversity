@@ -122,19 +122,22 @@ module lcd_out (
     localparam [9:0] LAG_W = 10'd32, VFRONT = VSTART + NROW;
     wire [9:0]  PT = VFRAME - 10'd2 * ((pal_out ? 10'd20 : 10'd18) + LAG_W);
     wire [9:0]  VT = VFRAME;
-    // The panel moves the whole picture a line when lines change length (board
-    // 2026-11-29: +-8 clocks on 16 blank lines still did, no trim at all did not).
-    // Holding the crystals' drift: every 4th line of the frame one clock longer or
-    // shorter (~131 clocks a frame, ~230 ppm) while the frame start is more than
-    // 128 clocks off. Only to catch up (beyond 2 / 8 lines, after a lock loss):
-    // +-64 / +-256 clocks on the 16 blank lines after the picture.
+    // The panel moves the whole picture a line when the frame length changes
+    // (board 2026-11-29/30: a ~130-clock step in the frame, as +-8 clocks on 16
+    // blank lines or one clock on every 4th line, did; no trim at all did not).
+    // A frequency lock instead: the frame is fq clocks longer than nominal, fq
+    // spread over the 16 blank lines after the picture, and fq moves one clock a
+    // field while the frame start drifts away from its target (more than 128
+    // clocks off and not coming back). Only to catch up beyond 2 / 8 lines (after
+    // a lock loss): +-64 / +-256 clocks on those lines.
     reg signed [2:0] trim_request, porch_trim;
+    reg signed [7:0] fq;                                     // +-127 clocks a frame (~225 ppm)
     wire porch_adjust = lv >= VFRONT && lv < VFRONT + 10'd16;
+    wire [3:0]  pk = lv[3:0] - VFRONT[3:0];                  // blank line 0..15
+    wire [10:0] fq_line = HHALF + {{7{fq[7]}}, fq[7:4]} + {10'd0, pk < fq[3:0]};
     wire [2:0]  trim_mag = porch_trim[2] ? -porch_trim : porch_trim;
     wire [10:0] trim_clocks = trim_mag == 3'd3 ? 11'd256 : 11'd64;
-    wire fine_line = trim_mag == 3'd1 && lv[1:0] == 2'd0;
-    wire [10:0] line_clocks = fine_line ? (porch_trim[2] ? HHALF - 11'd1 : HHALF + 11'd1) :
-                              !porch_adjust || trim_mag < 3'd2 ? HHALF :
+    wire [10:0] line_clocks = !porch_adjust ? HHALF : trim_mag < 3'd2 ? fq_line :
                               porch_trim[2] ? HHALF - trim_clocks : HHALF + trim_clocks;
 `else
     // HDMI90 Camera / Smooth: 3 frames to 2 NTSC fields, or 9 to 5 PAL fields.
@@ -150,20 +153,24 @@ module lcd_out (
     wire signed [10:0] eh = e0 > $signed({2'b0, VFRAME[9:1]}) ? e0 - $signed({1'b0, VFRAME}) :
                             e0 < -$signed({2'b0, VFRAME[9:1]}) ? e0 + $signed({1'b0, VFRAME}) : e0;
 `ifdef TRI_LCDBUF
-    // the frame start more than 128 clocks late / early (the fine tier)
-    wire fine_late  = eh > 11'sd0 || (eh == 11'sd0 && hc > 11'd128);
-    wire fine_early = eh < -11'sd1 || (eh == -11'sd1 && hc < line_clocks - 11'd128);
+    // the frame start's offset, 64 clocks a step (a line counted as 16 steps),
+    // within +-8 lines (beyond 2 the catch-up tiers act)
+    wire signed [7:0] ef = eh > 11'sd7 ? 8'sd127 : eh < -11'sd8 ? -8'sd128 : {eh[3:0], hc[9:6]};
+    reg  signed [7:0] ef_prev;
     always @(posedge clk) begin
-`ifdef TRI_NOTRIM
-        trim_request <= 0;      // test: the frame lock off, the panel free-running
-`else
         if (rst || hz90 == 2'd0 || !locked || pal != pal_out) trim_request <= 0;
         else if (field_ev)
-            trim_request <= eh > 11'sd8 ? 3'sd3 : eh > 11'sd2 ? 3'sd2 : fine_late ? 3'sd1 :
-                            eh < -11'sd8 ? -3'sd3 : eh < -11'sd2 ? -3'sd2 : fine_early ? -3'sd1 : 3'sd0;
-`endif
+            trim_request <= eh > 11'sd8 ? 3'sd3 : eh > 11'sd2 ? 3'sd2 :
+                            eh < -11'sd8 ? -3'sd3 : eh < -11'sd2 ? -3'sd2 : 3'sd0;
         if (rst) porch_trim <= 0;
         else if (end_line && lv == VFRONT - 10'd1) porch_trim <= trim_request;
+        if (rst) begin fq <= 8'sd0; ef_prev <= 8'sd0; end
+        else if (field_ev && locked && hz90 != 2'd0 && pal == pal_out) begin
+            ef_prev <= ef;
+            // late and not coming back: a longer frame; early: a shorter one
+            if (ef > 8'sd2 && ef >= ef_prev && fq != 8'sd127) fq <= fq + 8'sd1;
+            else if (ef < -8'sd2 && ef <= ef_prev && fq != -8'sd127) fq <= fq - 8'sd1;
+        end
     end
 `else
     always @(posedge clk) begin

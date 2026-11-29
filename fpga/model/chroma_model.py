@@ -255,6 +255,7 @@ def hw_decode(codes, hc, pal, line_sync=None):
     BI = BQ = 0
     xq = yq = 0; amp = 0; theta_at = -1; theta = 0; xp = yp = 0; theta_avg = 0
     valid_burst = valid_previous = previous_pal = False
+    good_bursts = held_lines = step_votes = step_angle = 0
     # streaming filter state
     hist_pu = [0] * 24; hist_pv = [0] * 24; hist_u1 = [0] * 24; hist_v1 = [0] * 24
     u1 = v1 = u2 = v2 = 0
@@ -295,19 +296,37 @@ def hw_decode(codes, hc, pal, line_sync=None):
             valid_previous, previous_pal = burst_ok, p
         corr = 0
         if h == be + EV and theta_at <= k:
-            if valid_burst:
-                if p:             # PLL on the two-burst mean; V switch: this burst against it
-                    err = theta_avg - 65536 if theta_avg >= 32768 else theta_avg
-                    d = (theta - theta_avg) & 0xFFFF
-                    sw = 1 if 0 < d < 32768 else -1
+            angle = theta_avg if p else theta
+            err = ((angle + 32768) & 0xFFFF) - 32768
+            far_phase = abs(err) > 8192
+            step_delta = ((theta - step_angle + 32768) & 0xFFFF) - 32768
+            same_step = abs(step_delta) <= 4096
+            accept_step = step_votes == 2 and same_step
+            reject_phase = not p and good_bursts >= 4 and valid_burst and far_phase and not accept_step
+            if not p and valid_burst and not far_phase:
+                good_bursts = min(7, good_bursts + 1)
+                held_lines = step_votes = 0
+            elif not p and good_bursts >= 4 and (reject_phase or not valid_burst):
+                if held_lines == 7:
+                    good_bursts = 0
                 else:
-                    sw = 1
-                    err = theta - 65536 if theta >= 32768 else theta
-                corr = -(err << 14)
-                fadj = sat(fadj - err, 21)
-            A += asr((amp if valid_burst else 0) - A, 3)
-            kill = not valid_burst or A < threshold
-            G = 0 if kill else (K_P if p else K_N) // A
+                    held_lines += 1
+                if reject_phase:
+                    step_angle = theta
+                    step_votes = step_votes + 1 if step_votes and same_step else 1
+                else:
+                    step_votes = 0
+            else:
+                good_bursts = held_lines = step_votes = 0
+            if not reject_phase:
+                if valid_burst:
+                    d = (theta - theta_avg) & 0xFFFF
+                    sw = -1 if p and not 0 < d < 32768 else 1
+                    corr = -(err << 14)
+                    fadj = sat(fadj - err, 21)
+                A += asr((amp if valid_burst else 0) - A, 3)
+                kill = not valid_burst or A < threshold
+                G = 0 if kill else (K_P if p else K_N) // A
         # chroma filters (boxcar n, twice)
         hist_pu = [pu] + hist_pu[:23]; hist_pv = [pv] + hist_pv[:23]
         u1 = u1 + pu - hist_pu[n]; v1 = v1 + pv - hist_pv[n]

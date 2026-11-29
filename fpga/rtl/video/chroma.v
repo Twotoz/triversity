@@ -112,7 +112,39 @@ module chroma (
     wire [15:0] dcm = t_cur - ang;
     wire        swp = dcm != 16'd0 && !dcm[15];          // 0 < d < 32768
     wire        ev = hc == BE + 12'd24;
-    wire        track = ev && valid_burst;
+    // NTSC: once tracking, a valid but displaced burst can be interference.
+    // Hold the phase, frequency and saturation through isolated outliers.
+    // Accept a real phase step after three similar bursts, or reacquire after
+    // eight lines without a reliable reference. PAL uses its existing loop.
+    reg [2:0] good_bursts, held_lines;
+    reg [1:0] step_votes;
+    reg [15:0] step_angle;
+    wire far_phase = err > 17'sd8192 || err < -17'sd8192;   // 45 degrees
+    wire signed [15:0] step_delta = t_cur - step_angle;    // wrap at one turn
+    wire same_step = step_delta >= -16'sd4096 && step_delta <= 16'sd4096;
+    wire accept_step = step_votes == 2'd2 && same_step;
+    wire reject_phase = !pal && good_bursts[2] && valid_burst && far_phase && !accept_step;
+    wire track = ev && valid_burst && !reject_phase;
+    always @(posedge clk) begin
+        if (rst) begin
+            good_bursts <= 0; held_lines <= 0;
+            step_votes <= 0; step_angle <= 0;
+        end else if (ev) begin
+            if (!pal && valid_burst && !far_phase) begin
+                if (!(&good_bursts)) good_bursts <= good_bursts + 1'b1;
+                held_lines <= 0; step_votes <= 0;
+            end else if (!pal && good_bursts[2] && (reject_phase || !valid_burst)) begin
+                if (&held_lines) good_bursts <= 0;
+                else held_lines <= held_lines + 1'b1;
+                if (reject_phase) begin
+                    step_angle <= t_cur;
+                    step_votes <= step_votes != 0 && same_step ? step_votes + 1'b1 : 2'd1;
+                end else step_votes <= 0;
+            end else begin
+                good_bursts <= 0; held_lines <= 0; step_votes <= 0;
+            end
+        end
+    end
     wire signed [21:0] fsum = {fadj[20], fadj} - {{5{err[16]}}, err};
     wire signed [20:0] fadj_n = !track ? fadj : fsum > 22'sd1048575 ? 21'sd1048575 : fsum < -22'sd1048576 ? -21'sd1048576 : fsum[20:0];
     wire [31:0] corr = track ? -({{15{err[16]}}, err} << 14) : 32'd0;
@@ -133,7 +165,7 @@ module chroma (
                 xq <= sat16(nbq >>> 2); yq <= sat16(bi >>> 2);
             end
             if (hc == BE + 12'd1) amp <= burst_amp;
-            if (ev) begin
+            if (ev && !reject_phase) begin
                 if (valid_burst) sw <= pal && !swp;
                 acc_a <= a_n; kill <= !colour_on;
                 dv_k <= pal ? K_P : K_N; dv_a <= a_n; dv_r <= 21'd0; dv_q <= 11'd0; dv_n <= 5'd20; dv_run <= colour_on;

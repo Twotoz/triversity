@@ -340,25 +340,37 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
         bl_pwm <= pw < bl_duty;
     end
     // ---- renderer: template -> fields -> cell RAM --------------------------------------
-    reg [17:0] tmpl [0:6995];                      // five pages, then the start-up screen's rows 10..15
     reg [15:0] freq [0:47];
-`ifdef TRI_MENU_H90
-`include "osd_pages_h90.vh"
-`else
 `include "osd_pages.vh"
-`endif
     reg [10:0] ra; reg [6:0] rc; reg [4:0] rr;      // cell address, column, row
-    reg [12:0] pbase;                               // page * 1320
-    reg [17:0] tw_t; reg tw_sel; reg [10:0] wa1; reg [4:0] rr1;
-    wire [17:0] tw = tw_sel ? 18'd0 : tw_t;    // the template ROM's read stays a plain block-RAM read
+    reg [11:0] template_addr;
+    localparam [1:0] TEMPLATE_LIVE = 2'd0, TEMPLATE_MENU = 2'd1, TEMPLATE_BOOT = 2'd2;
+    reg [1:0] template_kind;
+    wire template_cell =
+        template_kind == TEMPLATE_MENU ? rr >= PANEL_TOP && rr <= PANEL_BOTTOM && rc >= PANEL_LEFT && rc <= PANEL_RIGHT :
+        template_kind == TEMPLATE_BOOT ? rr >= BOOT_TOP && rr <= BOOT_BOTTOM && rc >= BOOT_LEFT && rc <= BOOT_RIGHT :
+        (rr == LIVE_ROW_0 || rr == LIVE_ROW_1 || rr == LIVE_ROW_2) && rc >= LIVE_LEFT && rc <= LIVE_RIGHT;
+    reg [17:0] tw_t; reg tw_sel, tw_menu; reg [10:0] wa1; reg [4:0] rr1;
+    wire [17:0] tw = tw_sel ? 18'd0 : tw_t;    // mask outside the stored rectangles after the BRAM read
     reg [15:0] fq;
     wire [2:0] pg = open ? page : 3'd0;
     always @(posedge clk) begin
-        ra <= (rst || ra == 11'd1319) ? 11'd0 : ra + 11'd1;
-        if (rst || ra == 11'd1319) begin rc <= 7'd0; rr <= 5'd0; pbase <= boot ? 13'd5940 : pg == 3'd0 ? 13'd0 : pg == 3'd1 ? 13'd1320 : pg == 3'd2 ? 13'd2640 : pg == 3'd3 ? 13'd3960 : 13'd5280; end
-        else if (rc == 7'd65) begin rc <= 7'd0; rr <= rr + 5'd1; end else rc <= rc + 7'd1;
-        // the start-up screen has rows 10..15 only (after the five pages)
-        tw_t <= tmpl[pbase + {2'b0, ra}]; tw_sel <= boot && (rr < 5'd10 || rr > 5'd15); wa1 <= ra; rr1 <= rr; fq <= freq[channel];
+        if (rst || ra == 11'd1319) begin
+            ra <= 11'd0; rc <= 7'd0; rr <= 5'd0;
+            template_kind <= boot ? TEMPLATE_BOOT : pg == 3'd0 ? TEMPLATE_LIVE : TEMPLATE_MENU;
+            template_addr <= boot ? TMPL_BOOT : pg == 3'd1 ? TMPL_FIRST_MENU :
+                             pg == 3'd2 ? TMPL_RECEIVERS : pg == 3'd3 ? TMPL_SETTINGS :
+                             pg == 3'd4 ? TMPL_SIGNAL : 12'd0;
+        end else begin
+            ra <= ra + 11'd1;
+            if (rc == 7'd65) begin rc <= 7'd0; rr <= rr + 5'd1; end
+            else rc <= rc + 7'd1;
+            if (template_cell) template_addr <= template_addr + 12'd1;
+        end
+        tw_t <= tmpl[template_addr];
+        tw_sel <= !template_cell;
+        tw_menu <= template_kind == TEMPLATE_MENU;
+        wa1 <= ra; rr1 <= rr; fq <= freq[channel];
     end
     // ---- field logic (gen_osd.py field_cells) ----
     function [7:0] digit; input [3:0] d; digit = 8'd48 + d; endfunction
@@ -564,7 +576,7 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
         rfg = fgv ? ffg : tw[15:13];
         rbg = fbv ? fbg : tw[17:16];
         if (rbg == BG_BAR) begin
-            rbg = is_sel ? (is_edit ? BG_DARK : BG_BAR) : BG_PANEL;
+            rbg = is_sel ? (is_edit ? BG_DARK : BG_BAR) : (tw_menu ? BG_DARK : BG_PANEL);
             if (is_sel && !is_edit && rfg == GREY) rfg = WHITE;
             if (is_edit && rfg == GREY) rfg = ACCENT;
         end

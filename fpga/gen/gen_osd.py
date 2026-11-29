@@ -25,6 +25,8 @@ by rtl/ui/menu.v; fill() below is the reference for that logic.
 """
 import os
 import re
+import sys
+from itertools import chain
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
@@ -58,7 +60,7 @@ FIELDS = ['', 'CAPL', 'CAPR', 'LIVECH', 'REC', 'NOSIG', 'RXBAR', 'VSTD', 'CHVAL'
 FID = {n: i for i, n in enumerate(FIELDS)}
 
 # menu geometry
-P0, P1 = 16, 49            # panel columns (inclusive)
+P0, P1 = 5, 38            # panel columns (inclusive)
 TOP, BOT = 3, 16           # panel rows (inclusive)
 ITEM0 = 7                  # first item row
 MAIN_ITEMS = [('Channel', 'CHVAL'), ('Mode', 'MODEV'), ('Scan', 'SCANV'), ('Record', 'RECV'), ('Receivers', 'RXCNT'),
@@ -67,7 +69,7 @@ SIG_ITEMS = [('Keep lock', 'KLOCKV'), ('Adaptive sync', 'ASYNCV'), ('Noise filte
              ('Native AGC (EXP)', 'NATIVEV'), ('Back', None)]
 SET_ITEMS = [('Direct Gain', 'GAINV'), ('AFC', 'AFCV'), ('Aspect', 'ASPV'), ('Logo', 'LOGOV'), ('Brightness', 'BRIGHTV'),
              ('Calibrate', 'CALV'), ('Back', None)]
-# the 90 Hz HDMI build (rtl/ui/osd_pages_h90.vh): the output mode instead of the LCD's brightness
+# The 90 Hz HDMI build shows its output mode in place of LCD brightness.
 SET_ITEMS_H90 = [(('90 Hz', 'HZ90V') if v == 'BRIGHTV' else (l, v)) for l, v in SET_ITEMS]
 W_VAL = dict(NFILTV=3, KLOCKV=3, ASYNCV=3, NATIVEV=5, ASPV=9, LOGOV=3, MODEV=10, CHVAL=9, SCANV=11, RECV=9, RXCNT=3, GAINV=5, AFCV=3, BRIGHTV=8, CALV=6, HZ90V=8)
 N_ITEMS = [0, 8, 1, 7, 6]  # selectable rows per page (receivers: Back only, row ITEM0 + 4); 4 = Signal
@@ -241,9 +243,9 @@ class Page:
     def panel(self, r0, r1, c0, c1):
         for r in range(r0, r1 + 1):
             for c in range(c0, c1 + 1):
-                self.t[r][c] = self.word(BG_PANEL, WHITE, 0, 32)
+                self.t[r][c] = self.word(BG_DARK, WHITE, 0, 32)
         for r, c, g in ((r0, c0, C_TL), (r0, c1, C_TR), (r1, c0, C_BL), (r1, c1, C_BR)):
-            self.t[r][c] = self.word(BG_VIDEO, PANEL, 0, g)
+            self.t[r][c] = self.word(BG_VIDEO, DARKFG, 0, g)
 
     def bar(self, r, c0, c1, bg_caps):
         self.field(r, c0, 'CAPL', 1, bg=bg_caps)
@@ -253,7 +255,7 @@ class Page:
 
     def item(self, r, label, value, chevron):
         c0, c1 = P0 + 1, P1 - 1
-        self.bar(r, c0, c1, BG_PANEL)
+        self.put(r, c0, ' ' * (c1 - c0 + 1), bg=BG_BAR)
         self.put(r, c0 + 1, label, fg=WHITE, bg=BG_BAR)
         if chevron:
             self.put(r, c1 - 1, [CHEV_R], fg=GREY, bg=BG_BAR)
@@ -267,17 +269,12 @@ class Page:
 
 def menu_frame(p, title, right=None):
     p.panel(TOP, BOT, P0, P1)
-    if title is None:                                # the logo and the product name
-        for k in range(LOGO_N):
-            p.put(TOP + 1, P0 + 2 + k, [LOGO0 + k], fg=ACCENT if k < LOGO_BLUE else WHITE)
-        p.put(TOP + 1, P0 + 2 + LOGO_N + 1, 'Triversity', fg=GREY)
-    else:
-        p.put(TOP + 1, P0 + 2, title, fg=WHITE)
+    p.put(TOP + 1, P0 + 2, title, fg=WHITE, bg=BG_DARK)
     if right:
-        p.field(TOP + 1, P1 - 1 - right[1], right[0], right[1], fg=GREY)
+        p.field(TOP + 1, P1 - 1 - right[1], right[0], right[1], fg=GREY, bg=BG_DARK)
     for c in range(P0 + 2, P1 - 1):
-        p.t[TOP + 2][c] = Page.word(BG_PANEL, DARKFG, 0, DIV)
-    p.put(BOT - 1, P0 + 2, [ARR_U, ARR_D] + list(' Move  ') + [DOT] + list(' Select'), fg=GREY)
+        p.t[TOP + 2][c] = Page.word(BG_DARK, GREY, 0, DIV)
+    p.put(BOT - 1, P0 + 2, [ARR_U, ARR_D] + list(' Move  ') + [DOT] + list(' Select'), fg=GREY, bg=BG_DARK)
 
 
 def pages(h90=False):
@@ -290,7 +287,7 @@ def pages(h90=False):
     live.field(18, 51, 'LOGO', 12, fg=WHITE, bg=BG_PANEL)
 
     main = Page()
-    menu_frame(main, None, ('VSTD', 8))
+    menu_frame(main, 'Triversity', ('VSTD', 8))
     for k, (label, val) in enumerate(MAIN_ITEMS):
         main.item(ITEM0 + k, label, val, chevron=label in ('Receivers', 'Signal', 'Settings'))
 
@@ -299,9 +296,9 @@ def pages(h90=False):
     hdr = [32] * 30
     for col, word in ((0, 'RX'), (4, 'Signal'), (12, 'C/N'), (17, 'Gain'), (23, 'State')):
         hdr[col:col + len(word)] = map(ord, word)
-    rx.put(ITEM0 - 1, P0 + 3, hdr, fg=GREY)
+    rx.put(ITEM0 - 1, P0 + 3, hdr, fg=GREY, bg=BG_DARK)
     for k in range(3):
-        rx.field(ITEM0 + k, P0 + 3, 'RXROW', 30, fg=WHITE)
+        rx.field(ITEM0 + k, P0 + 3, 'RXROW', 30, fg=WHITE, bg=BG_DARK)
     rx.item(ITEM0 + 3, 'Back', None, chevron=False)
 
     st = Page()
@@ -537,20 +534,20 @@ def fill(ps, st):
                 vals = field_cells(FIELDS[fid], n, st, r, sel, edit)
                 assert len(vals) == n, (FIELDS[fid], len(vals), n)
                 for k, (vch, vfg, vbg) in enumerate(vals):
-                    cells[r][c + k] = resolve(p.t[r][c + k], vch, vfg, vbg, sel, edit)
+                    cells[r][c + k] = resolve(p.t[r][c + k], vch, vfg, vbg, sel, edit, page != 0)
                 c += n
             else:
-                cells[r][c] = resolve(w, ch, None, None, sel, edit)
+                cells[r][c] = resolve(w, ch, None, None, sel, edit, page != 0)
                 c += 1
     return cells
 
 
-def resolve(w, ch, fg, bg, sel, edit):
+def resolve(w, ch, fg, bg, sel, edit, menu):
     tbg, tfg = w >> 16, (w >> 13) & 7
     fg = tfg if fg is None else fg
     bg = tbg if bg is None else bg
     if bg == BG_BAR:
-        bg = (BG_DARK if edit else BG_PANEL + 1) if sel else BG_PANEL      # 2 = accent when selected
+        bg = BG_DARK if edit else BG_BAR if sel else BG_DARK if menu else BG_PANEL
         if sel and not edit:
             fg = WHITE if fg == GREY else fg
         if edit and fg == GREY:
@@ -598,6 +595,69 @@ def hmode(st):
     return [1, 0, 2, 0 if st['wide'] else 1][st['aspect']]
 
 
+def freq_lines():
+    return [f"    freq[{i}] = 16'h{int(str(f), 16):04x};" for i, f in enumerate(FREQS)]
+
+
+# Every stored rectangle is traversed in raster order by menu.v. Outside
+# those rectangles the template is transparent, with no ROM slot needed.
+LIVE_ROWS = (1, 9, 18)
+LIVE_COLS = (3, 62)
+BOOT_ROWS = (10, 15)
+BOOT_COLS = (21, 44)
+
+
+def emit_pages(ps):
+    live = [(r, c) for r in LIVE_ROWS for c in range(LIVE_COLS[0], LIVE_COLS[1] + 1)]
+    panel = [(r, c) for r in range(TOP, BOT + 1) for c in range(P0, P1 + 1)]
+    boot = [(r, c) for r in range(BOOT_ROWS[0], BOOT_ROWS[1] + 1)
+            for c in range(BOOT_COLS[0], BOOT_COLS[1] + 1)]
+    regions = [live] + [panel] * (len(ps) - 1) + [boot]
+    starts = [0]
+    for region in regions:
+        starts.append(starts[-1] + len(region))
+    assert starts[-1] <= 3 * 1024
+
+    def compact(template_pages):
+        for p, region in zip(template_pages + [boot_page()], regions):
+            stored = set(region)
+            assert all(not val for r, row in enumerate(p.t) for c, val in enumerate(row)
+                       if (r, c) not in stored)
+            yield [p.t[r][c] for r, c in region]
+
+    normal = list(chain.from_iterable(compact(ps)))
+    h90 = list(chain.from_iterable(compact(pages(h90=True))))
+    lines = ['// Generated by fpga/gen/gen_osd.py; do not edit.',
+             f'reg [17:0] tmpl [0:{len(normal) - 1}];',
+             f"localparam [11:0] TMPL_FIRST_MENU = 12'd{starts[1]}, TMPL_RECEIVERS = 12'd{starts[2]},",
+             f"                   TMPL_SETTINGS = 12'd{starts[3]}, TMPL_SIGNAL = 12'd{starts[4]},",
+             f"                   TMPL_BOOT = 12'd{starts[5]};",
+             f"localparam [6:0] LIVE_LEFT = 7'd{LIVE_COLS[0]}, LIVE_RIGHT = 7'd{LIVE_COLS[1]},",
+             f"                 PANEL_LEFT = 7'd{P0}, PANEL_RIGHT = 7'd{P1},",
+             f"                 BOOT_LEFT = 7'd{BOOT_COLS[0]}, BOOT_RIGHT = 7'd{BOOT_COLS[1]};",
+             "localparam [4:0] " + ', '.join(f"LIVE_ROW_{i} = 5'd{r}" for i, r in enumerate(LIVE_ROWS)) + ';',
+             f"localparam [4:0] PANEL_TOP = 5'd{TOP}, PANEL_BOTTOM = 5'd{BOT},",
+             f"                 BOOT_TOP = 5'd{BOOT_ROWS[0]}, BOOT_BOTTOM = 5'd{BOOT_ROWS[1]};",
+             'initial begin']
+    i = 0
+    while i < len(normal):
+        if normal[i] == h90[i]:
+            lines.append(f"    tmpl[{i}] = 18'h{normal[i]:05x};")
+            i += 1
+            continue
+        end = i + 1
+        while end < len(normal) and normal[end] != h90[end]:
+            end += 1
+        lines.append('`ifdef TRI_MENU_H90')
+        lines.extend(f"    tmpl[{k}] = 18'h{h90[k]:05x};" for k in range(i, end))
+        lines.append('`else')
+        lines.extend(f"    tmpl[{k}] = 18'h{normal[k]:05x};" for k in range(i, end))
+        lines.append('`endif')
+        i = end
+    lines.extend(freq_lines() + ['end'])
+    (RTL / 'osd_pages.vh').write_text('\n'.join(lines) + '\n')
+
+
 def emit(g, ps):
     head = ['// Generated by fpga/gen/gen_osd.py; do not edit.']
     lines = head + ['initial begin']
@@ -607,30 +667,12 @@ def emit(g, ps):
             lines.append(f"    font[{code * 32 + y}] = 24'h{v:06x};")
     lines.append('end')
     (RTL / 'osd_font.vh').write_text('\n'.join(lines) + '\n')
-    lines = head + ['initial begin']
-    for k, p in enumerate(ps):
-        for r in range(ROWS):
-            for c in range(COLS):
-                lines.append(f"    tmpl[{k * COLS * ROWS + r * COLS + c}] = 18'h{p.t[r][c]:05x};")
-    bp = boot_page()                                # the start-up screen: rows 10..15 after the pages (the ROM's spare room)
-    boot_lines = [f"    tmpl[{5 * COLS * ROWS + (r - 10) * COLS + c}] = 18'h{bp.t[r][c]:05x};" for r in range(10, 16) for c in range(COLS)]
-    assert all(not bp.t[r][c] for r in range(ROWS) for c in range(COLS) if not 10 <= r <= 15)
-    lines += boot_lines
-    lines += [f"    freq[{i}] = 16'h{int(str(f), 16):04x};" for i, f in enumerate(FREQS)]
-    lines.append('end')
-    (RTL / 'osd_pages.vh').write_text('\n'.join(lines) + '\n')
-    h90 = head + ['initial begin']                  # the 90 Hz HDMI build's pages
-    for k, p in enumerate(pages(h90=True)):
-        for r in range(ROWS):
-            for c in range(COLS):
-                h90.append(f"    tmpl[{k * COLS * ROWS + r * COLS + c}] = 18'h{p.t[r][c]:05x};")
-    h90 += boot_lines + [l for l in lines if 'freq[' in l] + ['end']
-    (RTL / 'osd_pages_h90.vh').write_text('\n'.join(h90) + '\n')
+    emit_pages(ps)
     runs = boot_runs()
     (RTL.parent / 'video' / 'boot_logo.vh').write_text('\n'.join(head + ['initial begin'] +
         [f"    logo[{i}] = 9'h{v:03x};" for i, v in enumerate(runs)] + ['end']) + '\n')
     print('boot logo', len(runs), 'runs')
-    (RTL / 'osd_freq.vh').write_text('\n'.join(head + ['initial begin'] + [l for l in lines if 'freq[' in l] + ['end']) + '\n')
+    (RTL / 'osd_freq.vh').write_text('\n'.join(head + ['initial begin'] + freq_lines() + ['end']) + '\n')
     lines = head + ['initial begin']
     lines += [f"    hmap[{x}] = 10'h{v:03x};" for x, v in enumerate(hmaps()[2])]
     lines.append('end')
@@ -638,9 +680,11 @@ def emit(g, ps):
 
 
 def main():
-    emit(glyphs(), pages())
-    emit_seg()
-    print('wrote rtl/ui/osd_font.vh, osd_pages.vh, osd_pages_h90.vh, osd_freq.vh, rtl/video/hmap.vh')
+    if '--pages-only' in sys.argv:
+        emit_pages(pages())
+    else:
+        emit(glyphs(), pages())
+        emit_seg()
 
 
 if __name__ == '__main__':

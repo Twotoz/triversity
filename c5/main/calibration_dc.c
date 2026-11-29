@@ -542,7 +542,12 @@ static int noise_measurable(void)
     if (n < 4u * sizeof(buf)) return NOISE_PROBE_FAILED;
     unsigned ci = 0, cq = 0;
     for (unsigned c = 0; c < 16u; ++c) { ci += hi[c] * 20u >= n; cq += hq[c] * 20u >= n; }
-    return ci >= 3u && cq >= 3u ? NOISE_MEASURABLE : NOISE_BELOW_STEP;
+    /* Noise pinned to a rail (bins 7 = +7, 8 = -8) is a DC too large to
+     * dither, not a quiet row: a search corrects it. Taken for a floor it
+     * marked every row "nothing to correct", and the servo never trims
+     * floor rows (board C: 2-3.5 cells DC, 98 % clipped, servo steps=0). */
+    const bool railed = (hi[7] + hi[8]) * 4u >= n || (hq[7] + hq[8]) * 4u >= n;
+    return railed || (ci >= 3u && cq >= 3u) ? NOISE_MEASURABLE : NOISE_BELOW_STEP;
 }
 
 /* With a VTX on: a strong FM carrier lies on a circle around the true DC,

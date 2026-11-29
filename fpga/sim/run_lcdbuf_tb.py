@@ -147,7 +147,7 @@ def main():
     # The HS edge is observed at the start of the line after the measured one.
     bad = [(clocks, t, lv) for clocks, t, lv in adjustments
            if not ((504 <= lv <= 519 and clocks in (816, 1008, 1136, 1328)) or
-                   (clocks in (1071, 1073) and (lv - 1) % 4 == 0))]
+                   (clocks in (1071, 1073) and (lv - 1) % 525 % 4 == 0))]
     if bad: fail(f'{len(bad)} invalid LCD lines (clocks, ms, next scanline): {bad[:6]}')
     if not adjustments: fail('no front-porch timing corrections exercised')
     starts = [int(l.split()[1]) for l in lines if l.startswith('A ')]

@@ -83,8 +83,16 @@
       </section>
 
       <h2 id="tools" class="section-title">Web flasher</h2>
+      <p class="flash-intro">Two parts, two USB connections: first the firmware of the three C5 receivers, then the FPGA bitstream of the Tang Nano 20K.</p>
       <div id="unsupportedWarning" class="warning" role="status" hidden>USB needs a desktop browser with Web Serial, such as Chrome or Edge. You can still download the builds here.</div>
-      <section id="firmwareView" aria-label="C5 firmware">
+      <section id="firmwareView" aria-labelledby="c5Title">
+        <div class="step-head">
+          <span class="step-no">1</span>
+          <div>
+            <h3 id="c5Title" class="step-title">C5 receivers · firmware</h3>
+            <p class="step-sub">The three Seeed XIAO ESP32-C5, one at a time, each over its own USB-C (Web Serial).</p>
+          </div>
+        </div>
         <div class="panel">
           <div class="sources" role="group" aria-label="Firmware source">
             <button type="button" id="tabRelease" aria-pressed="true" class="source-button active">Triversity</button>
@@ -158,12 +166,47 @@
         </details>
       </section>
 
-      <section class="project-info" id="bitstream" aria-labelledby="bitstreamTitle">
-        <h2 id="bitstreamTitle">FPGA bitstream</h2>
-        <p>The Tang Nano 20K is programmed over its own USB-C through the onboard BL616 debugger. Browsers cannot reach that debugger, so download the bitstream of the selected build and write it to the Tang's flash with openFPGALoader or the Gowin Programmer. Every build has the same receiver (three C5s fused, colour, the full menu). <strong>LCD</strong>: the 800x480 RGB LCD, buffered ~3 ms. <strong>LCD-DVR</strong>: the LCD line by line, with the HQ DVR (every field as a colour JPEG to the TF card) and a compact OSD (channel and recording on the buttons). <strong>HDMI</strong> and <strong>HDMI-DVR</strong>: the HDMI port (720x480p60 / 720x576p50), without and with the DVR. <strong>HDMI90</strong>: HDMI at 90 Hz for screens that need it. <strong>-DEBUG</strong>: LCD / HDMI with a live status on the Tang's USB serial. The LCD and HDMI share pins: flash the one you use.</p>
-        <div class="flash-actions" id="fsButtons"></div>
-        <pre class="terminal-output bitstream-cmd">openFPGALoader -b tangnano20k -f triversity_lcd.fs</pre>
-        <p class="hint">Without <code>-f</code> openFPGALoader loads it until the next power-up only. Recordings: <code>python tools/hqdvr_to_mp4.py TRIDVR.BIN rec.mp4</code>.</p>
+      <section id="bitstream" class="step-section" aria-labelledby="bitstreamTitle">
+        <div class="step-head">
+          <span class="step-no">2</span>
+          <div>
+            <h3 id="bitstreamTitle" class="step-title">Tang Nano 20K · FPGA</h3>
+            <p class="step-sub">The FPGA board, over its own USB-C (WebUSB). Pick the build for your screen: the LCD and HDMI share pins.</p>
+          </div>
+        </div>
+        <div id="webusbWarning" class="warning" role="status" hidden>Flashing the Tang needs WebUSB, in a desktop Chrome or Edge. You can still download the bitstream here.</div>
+        <div class="panel">
+          <div class="field-pair">
+            <div class="field">
+              <label for="fpgaRelease">Version</label>
+              <select id="fpgaRelease" class="form-control"><option value="">Loading Triversity builds…</option></select>
+            </div>
+            <div class="field">
+              <label for="fpgaBuild">Build</label>
+              <select id="fpgaBuild" class="form-control"></select>
+            </div>
+          </div>
+          <p class="hint" id="fpgaBuildInfo"></p>
+          <label class="check"><input type="checkbox" id="fpgaTest"><span>Test only: run it until the next power-up, keep the build in the flash</span></label>
+          <div class="flash-actions">
+            <a id="fpgaDownload" class="action link-action" href="#" download>Download .fs</a>
+            <button type="button" id="btnFpga" class="action primary" disabled>Flash FPGA</button>
+          </div>
+          <div id="fpgaProgress" class="progress-container" aria-live="polite" hidden>
+            <div class="progress-labels"><span id="fpgaProgressText">Preparing…</span><span id="fpgaPct">0%</span></div>
+            <div class="progress-track"><div id="fpgaBar" class="progress-bar"></div></div>
+          </div>
+          <details id="fpgaLogBox" class="flash-log">
+            <summary>Flash log</summary>
+            <pre id="fpgaLog" class="terminal-output" tabindex="0" aria-label="FPGA flash log"></pre>
+          </details>
+        </div>
+        <details class="help">
+          <summary>Connection help</summary>
+          <p>Use the Tang's own USB-C. The browser asks for the Tang the first time: choose the <em>JTAG Debugger</em> / <em>USB Serial Converter</em> (0403:6010).</p>
+          <p>Windows: the Tang's first interface needs the WinUSB driver once. In <a href="https://zadig.akeo.ie/" target="_blank" rel="noopener noreferrer">Zadig</a> choose <em>Options &gt; List All Devices</em>, the Tang's <em>Interface 0</em>, then <em>WinUSB</em>. Linux and macOS need nothing extra.</p>
+          <p>Without a browser: <code>openFPGALoader -b tangnano20k -f triversity_lcd.fs</code> (without <code>-f</code>: until the next power-up).</p>
+        </details>
       </section>
 
       <section class="project-info hardware-section" id="hardware" aria-labelledby="hardwareTitle">

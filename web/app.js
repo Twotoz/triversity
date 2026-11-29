@@ -1,8 +1,9 @@
 // Triversity web flasher: C5 firmware over Web Serial (esptool-js), the FPGA
-// bitstream as a download. Adapted from the C5VRX web flasher (web/app.js of
+// bitstream over WebUSB (fpga.js: openFPGALoader as WebAssembly) or as a download. Adapted from the C5VRX web flasher (web/app.js of
 // https://github.com/Twotoz/C5VRX) by Twotoz and the C5VRX contributors: the
 // download key, the bootloader handshake and the C5 watchdog reset are theirs.
 import { ESPLoader, Transport } from './esptool.js';
+import { programTang, webUsbAvailable } from './fpga.js';
 
 const $ = id => document.getElementById(id);
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -32,41 +33,60 @@ async function loadReleases() {
         assets: x.assets.map(a => ({ name: a.name, url: a.browser_download_url })) }));
     } catch { releases = []; }
   }
-  sel.innerHTML = '';
-  if (!releases.length) {
-    sel.innerHTML = '<option>No Triversity builds published yet</option>';
+  for (const s of [sel, $('fpgaRelease')]) {
+    s.innerHTML = '';
+    if (!releases.length) s.innerHTML = '<option>No Triversity builds published yet</option>';
+    releases.forEach((rel, i) => {
+      const o = document.createElement('option');
+      o.value = i;
+      o.textContent = `${rel.tag}${i === 0 ? ' (latest)' : ''}`;
+      s.appendChild(o);
+    });
   }
-  releases.forEach((rel, i) => {
-    const o = document.createElement('option');
-    o.value = i;
-    o.textContent = `${rel.tag}${i === 0 ? ' (latest)' : ''}`;
-    sel.appendChild(o);
-  });
   showRelease();
+  showFpga();
 }
 const current = () => releases[parseInt($('release').value, 10)] || null;
 const asset = (rel, name) => rel && rel.assets.find(a => a.name === name);
 const assetUrl = a => a.local_url || a.url;
 const BITSTREAMS = [
-  ['triversity_lcd.fs', 'LCD'], ['triversity_lcd_dvr.fs', 'LCD-DVR'],
-  ['triversity_hdmi.fs', 'HDMI'], ['triversity_hdmi_dvr.fs', 'HDMI-DVR'], ['triversity_hdmi90.fs', 'HDMI90'],
-  ['triversity_lcd_debug.fs', 'LCD-DEBUG'], ['triversity_hdmi_debug.fs', 'HDMI-DEBUG'],
+  ['triversity_lcd.fs', 'LCD', 'The 800x480 RGB LCD, buffered (~3 ms), with the full menu.'],
+  ['triversity_lcd_dvr.fs', 'LCD-DVR', 'The LCD line by line with the HQ DVR (every field as a colour JPEG to the TF card) and a compact OSD.'],
+  ['triversity_hdmi.fs', 'HDMI', 'The HDMI port, 720x480p60 / 720x576p50, with the full menu.'],
+  ['triversity_hdmi_dvr.fs', 'HDMI-DVR', 'HDMI with the HQ DVR and a compact OSD.'],
+  ['triversity_hdmi90.fs', 'HDMI90', 'HDMI at 90 Hz for screens that need it.'],
+  ['triversity_lcd_debug.fs', 'LCD-DEBUG', 'LCD with a live status on the Tang\'s USB serial.'],
+  ['triversity_hdmi_debug.fs', 'HDMI-DEBUG', 'HDMI with a live status on the Tang\'s USB serial.'],
 ];
+const currentFpga = () => releases[parseInt($('fpgaRelease').value, 10)] || null;
+const fpgaAsset = () => asset(currentFpga(), $('fpgaBuild').value);
+// the FPGA section: its own version, one build, one button
+function showFpga() {
+  const rel = currentFpga(), sel = $('fpgaBuild'), keep = sel.value;
+  sel.replaceChildren();
+  for (const [name, label] of BITSTREAMS) {
+    if (!asset(rel, name)) continue;
+    const o = document.createElement('option');
+    o.value = name; o.textContent = label;
+    sel.appendChild(o);
+  }
+  if (!sel.options.length) sel.innerHTML = '<option value="">No bitstreams in this version</option>';
+  if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+  showFpgaBuild();
+}
+function showFpgaBuild() {
+  const f = fpgaAsset(), b = BITSTREAMS.find(x => x[0] === $('fpgaBuild').value);
+  $('fpgaBuildInfo').textContent = b ? b[2] : '';
+  $('fpgaDownload').href = f ? assetUrl(f) : '#';
+  $('fpgaDownload').toggleAttribute('aria-disabled', !f);
+  $('btnFpga').textContent = $('fpgaTest').checked ? 'Load into the Tang' : 'Flash FPGA';
+  $('btnFpga').disabled = busy || !f || !webUsbAvailable();
+}
+$('fpgaBuild').addEventListener('change', showFpgaBuild);
+$('fpgaTest').addEventListener('change', showFpgaBuild);
+$('fpgaRelease').addEventListener('change', showFpga);
 function showRelease() {
   const rel = current();
-  // the standard builds (README "Bitstreams"), one download button each
-  const box = $('fsButtons');
-  box.replaceChildren();
-  BITSTREAMS.forEach(([name, label], i) => {
-    const a = document.createElement('a');
-    const f = asset(rel, name);
-    a.className = i === 0 ? 'action primary' : 'action';
-    a.href = f ? assetUrl(f) : '#';
-    a.download = '';
-    a.textContent = `${label} (${name})`;
-    a.toggleAttribute('aria-disabled', !f);
-    box.appendChild(a);
-  });
   $('infoName').textContent = rel ? (rel.name || rel.tag) : '-';
   $('infoDate').textContent = rel ? new Date(rel.published_at).toLocaleString() : '-';
   $('infoAssets').textContent = rel ? rel.assets.map(a => a.name).join(', ') : '-';
@@ -255,5 +275,41 @@ $('btnFlash').addEventListener('click', async () => {
     alert(`Flashing error: ${e.message || e}`);
   } finally { busy = false; updateButtons(); }
 });
+
+// ---- the Tang Nano 20K over WebUSB (fpga.js), its own progress and log ----
+const fpgaLogEl = $('fpgaLog');
+function fpgaLog(msg, cls) {
+  const line = document.createElement('div');
+  if (cls) line.className = cls;
+  line.textContent = msg;
+  fpgaLogEl.appendChild(line);
+  fpgaLogEl.scrollTop = fpgaLogEl.scrollHeight;
+}
+function fpgaProgress(p, text) {
+  $('fpgaProgress').hidden = false;
+  $('fpgaBar').style.width = `${p}%`;
+  $('fpgaPct').textContent = `${p}%`;
+  if (text) $('fpgaProgressText').textContent = text;
+}
+$('btnFpga').addEventListener('click', async () => {
+  const f = fpgaAsset(), toFlash = !$('fpgaTest').checked;
+  if (busy || !f) return;
+  busy = true; updateButtons(); showFpgaBuild(); $('fpgaLogBox').open = true;
+  try {
+    fpgaProgress(0, 'downloading');
+    const r = await fetch(assetUrl(f));
+    if (!r.ok) throw new Error(`${f.name}: HTTP ${r.status}`);
+    const bits = new Uint8Array(await r.arrayBuffer());
+    fpgaLog(`${toFlash ? 'Writing' : 'Loading'} ${f.name} (${bits.length} bytes)…`);
+    await programTang(bits, toFlash, fpgaLog, (p, t) => fpgaProgress(Math.min(100, Math.round(p)), t));
+    fpgaProgress(100, 'done');
+    fpgaLog(toFlash ? 'Done: the Tang starts this build at every power-up.'
+                    : 'Done: the Tang runs this build until the next power-up.');
+  } catch (e) {
+    fpgaLog(`${e.message || e}`, 'err');
+    if (e && e.name !== 'NotFoundError') alert(`Tang: ${e.message || e}`);
+  } finally { busy = false; updateButtons(); showFpgaBuild(); }
+});
+if (!webUsbAvailable()) $('webusbWarning').hidden = false;
 
 loadReleases();

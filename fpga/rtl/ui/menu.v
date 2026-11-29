@@ -383,20 +383,23 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
     wire status_cell = template_kind == TEMPLATE_MENU &&
         rr >= PANEL_TOP && rr <= PANEL_BOTTOM && rc >= STATUS_LEFT && rc <= STATUS_RIGHT;
     wire chrome_cell = template_kind == TEMPLATE_MENU &&
-        ((rr >= CHROME_TOP && rr < PANEL_TOP) || (rr > PANEL_BOTTOM && rr <= CHROME_BOTTOM)) &&
-        rc >= STATUS_LEFT && rc <= SHELL_RIGHT;
+        ((((rr >= CHROME_TOP && rr < PANEL_TOP) || (rr > PANEL_BOTTOM && rr <= CHROME_BOTTOM)) &&
+          rc >= STATUS_LEFT && rc <= SHELL_RIGHT) ||
+         ((rr == PANEL_TOP || rr == PANEL_BOTTOM) && (rc == PANEL_LEFT || rc == PANEL_RIGHT)));
     wire shell_cell = template_kind == TEMPLATE_MENU &&
         rr >= PANEL_TOP && rr <= PANEL_BOTTOM && rc >= STATUS_LEFT && rc <= SHELL_RIGHT;
     wire template_cell =
         template_kind == TEMPLATE_MENU ? rr >= PANE_TOP && rr <= PANE_BOTTOM && rc >= PANEL_LEFT && rc <= PANEL_RIGHT :
         template_kind == TEMPLATE_BOOT ? rr >= BOOT_TOP && rr <= BOOT_BOTTOM && rc >= BOOT_LEFT && rc <= BOOT_RIGHT :
         (rr == LIVE_ROW_0 || rr == LIVE_ROW_1 || rr == LIVE_ROW_2) && rc >= LIVE_LEFT && rc <= LIVE_RIGHT;
+    wire pane_surface = shell_cell && rc >= PANEL_LEFT && rc <= PANEL_RIGHT;
+    wire nav_surface = status_cell && rc > STATUS_LEFT;
     wire slide_panel = template_kind == TEMPLATE_MENU && template_cell;
     wire [11:0] shift = slide_panel ? {9'd0, scan_shift} : 12'd0;
     wire panel_gap = slide_panel && (scan_from_right ?
         rc < PANEL_LEFT + {4'd0, scan_shift} : rc > PANEL_RIGHT - {4'd0, scan_shift});
     wire [11:0] pane_addr = scan_from_right ? template_addr - shift : template_addr + shift;
-    reg [17:0] tw_t; reg tw_sel, tw_menu, tw_nav, tw_gap, tw_chrome; reg [10:0] wa1; reg [4:0] rr1;
+    reg [17:0] tw_t; reg tw_sel, tw_menu, tw_nav, tw_gap, tw_chrome, tw_nav_surface, tw_pane_surface; reg [10:0] wa1; reg [4:0] rr1;
     wire [17:0] tw = tw_sel ? 18'd0 : tw_gap ? 18'h30020 : tw_t;    // mask outside the stored rectangles after the BRAM read
     reg [15:0] fq;
     always @(posedge clk) begin
@@ -417,7 +420,9 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
             if (template_cell) template_addr <= template_addr + 12'd1;
         end
         tw_t <= tmpl[status_cell ? status_addr : chrome_cell ? chrome_addr : pane_addr];
-        tw_nav <= status_cell; tw_gap <= panel_gap || (shell_cell && !status_cell && !template_cell); tw_chrome <= chrome_cell;
+        tw_nav <= status_cell; tw_chrome <= chrome_cell;
+        tw_nav_surface <= nav_surface; tw_pane_surface <= pane_surface;
+        tw_gap <= panel_gap || (shell_cell && !status_cell && !template_cell && !chrome_cell);
         tw_sel <= !(template_cell || status_cell || chrome_cell || shell_cell);
         tw_menu <= template_kind == TEMPLATE_MENU;
         wa1 <= ra; rr1 <= rr; fq <= freq[channel];
@@ -648,7 +653,9 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
     end
     wire parent_fill = trail && is_sel && tw[17:16] == BG_BAR;
     wire parent_cap = trail && is_sel && (fid == F_ROW_L || fid == F_ROW_R);
-    wire [2:0] cell_bg = parent_cap ? 3'd5 : parent_fill ? 3'd4 : {1'b0, rbg};
+    wire [2:0] surface_bg = tw_nav_surface ? 3'd6 : tw_pane_surface ? 3'd7 : 3'd3;
+    wire [2:0] cell_bg = parent_cap ? 3'd5 : parent_fill ? 3'd4 :
+                         rbg == BG_DARK ? surface_bg : {1'b0, rbg};
     always @(posedge clk) begin
         osd_we <= !rst; osd_waddr <= wa1; osd_wdata <= {cell_bg, rfg, fch};
     end

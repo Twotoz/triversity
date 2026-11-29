@@ -38,9 +38,11 @@ FONT = os.environ.get('TRI_OSD_FONT', '/usr/share/fonts/truetype/jetbrains-mono/
 # colours (8-bit RGB); 7 is the panel, computed from the video
 PAL = [(240, 242, 245), (153, 176, 201), (28, 103, 186), (255, 69, 58), (48, 209, 88), (255, 176, 32), (8, 19, 34)]
 DARK = PAL[6]
-FOLDER_BLUE = (23, 54, 92)
+FOLDER_BLUE = (37, 73, 117)
+NAV_SURFACE = (20, 45, 73)
+PANE_SURFACE = (13, 31, 53)
 WHITE, GREY, ACCENT, RED, GREEN, AMBER, DARKFG, PANEL = range(8)
-BG_VIDEO, BG_PANEL, BG_BAR, BG_DARK, BG_FOLDER, BG_FOLDER_CAP = range(6)
+BG_VIDEO, BG_PANEL, BG_BAR, BG_DARK, BG_FOLDER, BG_FOLDER_CAP, BG_NAV_SURFACE, BG_PANE_SURFACE = range(8)
 
 # symbol codes
 CAP_L, CAP_R, C_TL, C_TR, C_BL, C_BR, DIV, DOT, CHEV_L, CHEV_R, ARR_U, ARR_D = range(1, 13)
@@ -272,9 +274,16 @@ class Page:
             self.field(r, c1 - 1, 'EDR', 1, fg=WHITE, bg=BG_BAR)
 
 
+def surface_corners(left, right):
+    return ((TOP, left, C_TL), (TOP, right, C_TR),
+            (BOT, left, C_BL), (BOT, right, C_BR))
+
+
 def navigation_column():
     p = Page()
     p.panel(TOP, BOT, S0, S1)
+    for r, c, glyph in surface_corners(S0 + 1, S1):
+        p.put(r, c, [glyph], fg=DARKFG, bg=BG_DARK)
     p.put(5, S0 + 2, 'Browse', fg=WHITE, bg=BG_DARK)
     for i, (name, _) in enumerate(MAIN_ITEMS):
         row = ITEM0 + i
@@ -297,6 +306,8 @@ def menu_chrome():
     # Middle rows are drawn by the page renderer, with a solid shell behind them.
     for r in range(TOP, BOT + 1):
         p.t[r] = [0] * COLS
+    for r, c, glyph in surface_corners(P0, P1):
+        p.put(r, c, [glyph], fg=DARKFG, bg=BG_DARK)
     logo_start = (S0 + SHELL_RIGHT + 1 - LOGO_N) // 2
     for i in range(LOGO_N):
         p.put(top + 1, logo_start + i, [LOGO0 + i], fg=ACCENT if i < LOGO_BLUE else WHITE, bg=BG_DARK)
@@ -575,11 +586,14 @@ def fill(ps, st):
             nav = side is not None and TOP <= r <= BOT and S0 <= c <= S1
             trail = nav and page != 1
             extra = chrome is not None and (
-                CHROME_ROWS[0] <= r < TOP or BOT < r <= CHROME_ROWS[1]) and S0 <= c <= SHELL_RIGHT
+                ((CHROME_ROWS[0] <= r < TOP or BOT < r <= CHROME_ROWS[1]) and S0 <= c <= SHELL_RIGHT)
+                or (r in (TOP, BOT) and c in (P0, P1)))
             pane = page and PANE_TOP <= r <= PANE_BOTTOM and P0 <= c <= P1
             row = chrome.t[r] if extra else side.t[r] if nav else p.t[r]
             w = row[c]
-            if page and TOP <= r <= BOT and S0 <= c <= SHELL_RIGHT and not nav and not pane:
+            surface = (BG_NAV_SURFACE if nav and c > S0 else BG_PANE_SURFACE if page and
+                       TOP <= r <= BOT and P0 <= c <= P1 else BG_DARK)
+            if page and TOP <= r <= BOT and S0 <= c <= SHELL_RIGHT and not nav and not pane and not extra:
                 w = Page.word(BG_DARK, WHITE, 0, 32)
             bg, fg, fid, ch = w >> 16, (w >> 13) & 7, (w >> 7) & 63, w & 127
             sel = False if extra else r == ITEM0 + parent_cursor if nav else r == sel_row and (page != 1 or st['edit'])
@@ -604,15 +618,15 @@ def fill(ps, st):
                     vals = [(vals[0][0], None, BG_FOLDER_CAP)]
                 assert len(vals) == n, (FIELDS[fid], len(vals), n)
                 for k, (vch, vfg, vbg) in enumerate(vals):
-                    cells[r][c + k] = resolve(row[c + k], vch, vfg, vbg, sel, edit, page != 0, trail, nav)
+                    cells[r][c + k] = resolve(row[c + k], vch, vfg, vbg, sel, edit, page != 0, trail, surface)
                 c += n
             else:
-                cells[r][c] = resolve(w, ch, None, None, sel, edit, page != 0, trail, nav)
+                cells[r][c] = resolve(w, ch, None, None, sel, edit, page != 0, trail, surface)
                 c += 1
     return cells
 
 
-def resolve(w, ch, fg, bg, sel, edit, menu, trail, nav):
+def resolve(w, ch, fg, bg, sel, edit, menu, trail, surface):
     tbg, tfg = w >> 16, (w >> 13) & 7
     fg = tfg if fg is None else fg
     bg = tbg if bg is None else bg
@@ -621,8 +635,8 @@ def resolve(w, ch, fg, bg, sel, edit, menu, trail, nav):
         bg = BG_BAR if sel and not trail else original_bg
         if sel and fg == GREY:
             fg = WHITE
-    if nav and trail and sel and bg == BG_DARK and tbg == BG_BAR:
-        bg = BG_FOLDER
+    if bg == BG_DARK:
+        bg = BG_FOLDER if trail and sel and tbg == BG_BAR else surface
     return ch, fg, bg
 
 
@@ -641,8 +655,11 @@ def render(g, cells, video):
                 ch, fg, bg = cells[y // CH][xc // CW]
             a = g[ch][y % CH][xc % CW] if 0 <= xc < COLS * CW else 0
             panel = (vr // 4 + 14, vg // 4 + 16, vb // 4 + 22)
-            b = [(vr, vg, vb), panel, PAL[ACCENT], DARK, FOLDER_BLUE, DARK][bg]
-            f = FOLDER_BLUE if bg == BG_FOLDER_CAP else panel if fg == PANEL else PAL[fg]
+            b = [(vr, vg, vb), panel, PAL[ACCENT], DARK, FOLDER_BLUE, NAV_SURFACE, NAV_SURFACE, PANE_SURFACE][bg]
+            if bg in (BG_NAV_SURFACE, BG_PANE_SURFACE) and C_TL <= ch <= C_BR:
+                b, f = DARK, b
+            else:
+                f = FOLDER_BLUE if bg == BG_FOLDER_CAP else panel if fg == PANEL else PAL[fg]
             px[x, y] = tuple(((b[i] * (3 - a) + f[i] * a) * 171) >> 9 for i in range(3))
     return img
 
@@ -685,6 +702,7 @@ def emit_pages(ps):
             for c in range(BOOT_COLS[0], BOOT_COLS[1] + 1)]
     side = [(r, c) for r in range(TOP, BOT + 1) for c in range(S0, S1 + 1)]
     extra = ([(r, c) for r in range(CHROME_ROWS[0], TOP) for c in range(S0, SHELL_RIGHT + 1)]
+             + [(r, c) for r, c, _ in surface_corners(P0, P1)]
              + [(r, c) for r in range(BOT + 1, CHROME_ROWS[1] + 1) for c in range(S0, SHELL_RIGHT + 1)])
     regions = [live] + [panel] * (len(ps) - 1) + [boot, side, extra]
     starts = [0]

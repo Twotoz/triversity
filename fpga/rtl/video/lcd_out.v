@@ -122,14 +122,19 @@ module lcd_out (
     localparam [9:0] LAG_W = 10'd32, VFRONT = VSTART + NROW;
     wire [9:0]  PT = VFRAME - 10'd2 * ((pal_out ? 10'd20 : 10'd18) + LAG_W);
     wire [9:0]  VT = VFRAME;
-    // trim per blank scanline (16 of them): +-8 clocks while the frame start is
-    // more than 128 clocks off (holds the crystals' drift with barely changed
-    // lines), +-64 beyond 2 lines, +-256 beyond 8 lines (the old lock's pace)
+    // The panel moves the whole picture a line when lines change length (board
+    // 2026-11-29: +-8 clocks on 16 blank lines still did, no trim at all did not).
+    // Holding the crystals' drift: every 4th line of the frame one clock longer or
+    // shorter (~131 clocks a frame, ~230 ppm) while the frame start is more than
+    // 128 clocks off. Only to catch up (beyond 2 / 8 lines, after a lock loss):
+    // +-64 / +-256 clocks on the 16 blank lines after the picture.
     reg signed [2:0] trim_request, porch_trim;
     wire porch_adjust = lv >= VFRONT && lv < VFRONT + 10'd16;
     wire [2:0]  trim_mag = porch_trim[2] ? -porch_trim : porch_trim;
-    wire [10:0] trim_clocks = trim_mag == 3'd3 ? 11'd256 : trim_mag == 3'd2 ? 11'd64 : 11'd8;
-    wire [10:0] line_clocks = !porch_adjust || porch_trim == 0 ? HHALF :
+    wire [10:0] trim_clocks = trim_mag == 3'd3 ? 11'd256 : 11'd64;
+    wire fine_line = trim_mag == 3'd1 && lv[1:0] == 2'd0;
+    wire [10:0] line_clocks = fine_line ? (porch_trim[2] ? HHALF - 11'd1 : HHALF + 11'd1) :
+                              !porch_adjust || trim_mag < 3'd2 ? HHALF :
                               porch_trim[2] ? HHALF - trim_clocks : HHALF + trim_clocks;
 `else
     // HDMI90 Camera / Smooth: 3 frames to 2 NTSC fields, or 9 to 5 PAL fields.

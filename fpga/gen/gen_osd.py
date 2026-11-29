@@ -56,15 +56,16 @@ BANDS = 'RABEFL'
 FIELDS = ['', 'CAPL', 'CAPR', 'LIVECH', 'REC', 'NOSIG', 'RXBAR', 'VSTD', 'CHVAL', 'SCANV', 'RECV', 'RXCNT',
           'RXROW', 'GAINV', 'AFCV', 'BRIGHTV', 'CALV', 'EDL', 'EDR', 'MODEV', 'ASPV', 'LOGOV', 'LOGO',
           'KLOCKV', 'ASYNCV', 'NFILTV', 'HZ90V',
-          'BOOTBLD', 'BOOTVER', 'BOOTRX', 'BOOTSD', 'NATIVEV', 'FOCUS', 'DETAIL_TITLE', 'DETAIL_VALUE']
+          'BOOTBLD', 'BOOTVER', 'BOOTRX', 'BOOTSD', 'NATIVEV', 'FOCUS', 'QUICK_TITLE', 'QUICK_VALUE']
 FID = {n: i for i, n in enumerate(FIELDS)}
 
 # menu geometry
 S0, S1 = 3, 16             # fixed navigation column
-P0, P1 = 18, 45            # panel columns (inclusive)
-D0, D1 = 47, 62
+P0, P1 = 18, 60            # panel columns (inclusive)
+SHELL_RIGHT = 62
 TOP, BOT = 3, 16           # panel rows (inclusive)
 CHROME_ROWS = (1, 18)
+PANE_TOP, PANE_BOTTOM = 4, 14
 ITEM0 = 7                  # first item row
 MAIN_ITEMS = [('Channel', 'CHVAL'), ('Mode', 'MODEV'), ('Scan', 'SCANV'), ('Record', 'RECV'), ('Receivers', 'RXCNT'),
               ('Signal', None), ('Settings', None), ('Exit', None)]
@@ -262,13 +263,17 @@ class Page:
         if chevron:
             self.put(r, c1 - 1, [CHEV_R], fg=ACCENT, bg=BG_DARK)
         if value:
-            self.put(r, c1 - 1, [CHEV_R], fg=GREY, bg=BG_BAR)
+            width = W_VAL[value]
+            vc = c1 - width - 1
+            self.field(r, vc, value, width, fg=WHITE, bg=BG_BAR)
+            self.field(r, vc - 1, 'EDL', 1, fg=WHITE, bg=BG_BAR)
+            self.field(r, c1 - 1, 'EDR', 1, fg=WHITE, bg=BG_BAR)
 
 
 def navigation_column():
     p = Page()
     p.panel(TOP, BOT, S0, S1)
-    p.put(4, S0 + 2, 'TRIVERSITY', fg=WHITE, bg=BG_DARK)
+    p.put(4, S0 + 2, 'MENU', fg=WHITE, bg=BG_DARK)
     for i, (name, _) in enumerate(MAIN_ITEMS):
         row = ITEM0 + i
         p.put(row, S0 + 1, ' ' * (S1 - S0 - 1), fg=GREY, bg=BG_BAR)
@@ -279,46 +284,34 @@ def navigation_column():
     return p
 
 
-def detail_column():
+def menu_chrome():
     p = Page()
     top, bottom = CHROME_ROWS
-    p.panel(top, bottom, S0, D1)
-    for r, c, glyph in ((top, S0, C_TL), (top, D1, C_TR),
-                        (bottom, S0, C_BL), (bottom, D1, C_BR)):
+    p.panel(top, bottom, S0, SHELL_RIGHT)
+    for r, c, glyph in ((top, S0, C_TL), (top, SHELL_RIGHT, C_TR),
+                        (bottom, S0, C_BL), (bottom, SHELL_RIGHT, C_BR)):
         p.put(r, c, [glyph], fg=DARKFG, bg=BG_VIDEO)
-    # The navigation and options columns have their own ROM regions.
+    # Middle rows are drawn by the page renderer, with a solid shell behind them.
     for r in range(TOP, BOT + 1):
-        for c in range(S0, D0):
-            if c not in (S1 + 1, P1 + 1):
-                p.t[r][c] = 0
+        p.t[r] = [0] * COLS
     for i in range(LOGO_N):
         p.put(top + 1, S0 + 2 + i, [LOGO0 + i], fg=ACCENT if i < LOGO_BLUE else WHITE, bg=BG_DARK)
     p.field(top + 1, 43, 'LIVECH', 9, bg=BG_DARK)
     p.field(top + 1, 53, 'VSTD', 8, fg=GREY, bg=BG_DARK)
-    p.put(bottom - 1, S0 + 2, [ARR_U, ARR_D] + list(' Browse / edit'), fg=GREY, bg=BG_DARK)
+    p.put(bottom - 1, S0 + 2, [ARR_U, ARR_D] + list(' Move / adjust'), fg=GREY, bg=BG_DARK)
     p.put(bottom - 1, 25, list('Select / hold ') + [ARR_D], fg=WHITE, bg=BG_DARK)
     p.put(bottom - 1, 49, list('Hold ') + [ARR_U] + list(' Back'), fg=GREY, bg=BG_DARK)
 
-    p.put(4, D0 + 1, 'DETAIL', fg=WHITE, bg=BG_DARK)
-    p.field(7, D0 + 1, 'DETAIL_TITLE', 14, fg=WHITE, bg=BG_DARK)
-    p.field(9, D0 + 1, 'DETAIL_VALUE', 12, fg=WHITE, bg=BG_DARK)
-    p.put(12, D0 + 1, 'RECEIVERS', fg=GREY, bg=BG_DARK)
-    p.field(13, D0 + 1, 'RXCNT', 3, bg=BG_DARK)
     return p
 
 
-def details(page, cursor, h90=False):
-    if page == 2:
-        return ('RECEIVERS', 'RXCNT')
-    items = {
-        1: MAIN_ITEMS, 3: SET_ITEMS_H90 if h90 else SET_ITEMS, 4: SIG_ITEMS
-    }.get(page, ())
-    label, value = items[cursor] if cursor < len(items) else ('', None)
-    return label.replace(' (EXP)', '').upper(), value
+def quick_entry(cursor):
+    label, value = MAIN_ITEMS[cursor]
+    return label.upper(), value
 
 
 def menu_frame(p, title):
-    p.panel(TOP, BOT, P0, P1)
+    p.panel(PANE_TOP, PANE_BOTTOM, P0, P1)
     p.put(TOP + 1, P0 + 2, title.upper(), fg=WHITE, bg=BG_DARK)
 
 
@@ -332,18 +325,18 @@ def pages(h90=False):
     live.field(18, 51, 'LOGO', 12, fg=WHITE, bg=BG_PANEL)
 
     main = Page()
-    menu_frame(main, 'Quick controls')
-    for k, (label, val) in enumerate(MAIN_ITEMS[:4]):
-        main.item(ITEM0 + k, label, val, chevron=False)
+    main.panel(PANE_TOP, PANE_BOTTOM, P0, P1)
+    main.field(4, P0 + 2, 'QUICK_TITLE', 14, fg=WHITE, bg=BG_DARK)
+    main.field(7, P0 + 2, 'QUICK_VALUE', 12, fg=WHITE, bg=BG_DARK)
 
     rx = Page()
     menu_frame(rx, 'Receivers')
     hdr = [32] * 28
     for col, word in ((0, 'RX'), (4, 'Signal'), (12, 'C/N'), (17, 'Gain'), (23, 'State')):
         hdr[col:col + len(word)] = map(ord, word)
-    rx.put(ITEM0 - 1, P0, hdr, fg=GREY, bg=BG_DARK)
+    rx.put(ITEM0 - 1, P0 + 2, hdr, fg=GREY, bg=BG_DARK)
     for k in range(3):
-        rx.field(ITEM0 + k, P0, 'RXROW', 28, fg=WHITE, bg=BG_DARK)
+        rx.field(ITEM0 + k, P0 + 2, 'RXROW', 28, fg=WHITE, bg=BG_DARK)
     rx.item(ITEM0 + 3, 'Back', None, chevron=False)
 
     st = Page()
@@ -559,7 +552,7 @@ def field_cells(name, w, st, row, sel, edit):
     raise KeyError(name)
 
 
-def fill(ps, st, h90=False):
+def fill(ps, st):
     """The cell grid (char, fg, bg) for the state st, as the RTL renders it."""
     page = st['page'] if st['open'] else 0
     parent_cursor = {2: 4, 3: 6, 4: 5}.get(page, st['cursor'])
@@ -569,17 +562,20 @@ def fill(ps, st, h90=False):
     if st.get('boot'):
         p, page, sel_row = boot_page(), 0, -1
     side = navigation_column() if page else None
-    detail = detail_column() if page else None
+    chrome = menu_chrome() if page else None
     cells = [[None] * COLS for _ in range(ROWS)]
     for r in range(ROWS):
         c = 0
         while c < COLS:
             nav = side is not None and S0 <= c <= S1
             trail = nav and page != 1
-            extra = detail is not None and ((CHROME_ROWS[0] <= r < TOP or BOT < r <= CHROME_ROWS[1]) and S0 <= c <= D1 or
-                                             TOP <= r <= BOT and (D0 <= c <= D1 or c in (S1 + 1, P1 + 1)))
-            row = detail.t[r] if extra else side.t[r] if nav else p.t[r]
+            extra = chrome is not None and (
+                CHROME_ROWS[0] <= r < TOP or BOT < r <= CHROME_ROWS[1]) and S0 <= c <= SHELL_RIGHT
+            pane = page and PANE_TOP <= r <= PANE_BOTTOM and P0 <= c <= P1
+            row = chrome.t[r] if extra else side.t[r] if nav else p.t[r]
             w = row[c]
+            if page and TOP <= r <= BOT and S0 <= c <= SHELL_RIGHT and not nav and not pane:
+                w = Page.word(BG_DARK, WHITE, 0, 32)
             bg, fg, fid, ch = w >> 16, (w >> 13) & 7, (w >> 7) & 63, w & 127
             sel = False if extra else r == ITEM0 + parent_cursor if nav else r == sel_row and (page != 1 or st['edit'])
             edit = sel and not nav and st['edit'] and page in (1, 3)
@@ -588,12 +584,14 @@ def fill(ps, st, h90=False):
                 while c + n < COLS and (row[c + n] >> 7) & 63 == fid and row[c + n] & 127 == n:
                     n += 1
                 name = FIELDS[fid]
-                if name in ('DETAIL_TITLE', 'DETAIL_VALUE'):
-                    label, value = details(page, st['cursor'], h90)
-                    if name == 'DETAIL_TITLE':
+                if name in ('QUICK_TITLE', 'QUICK_VALUE'):
+                    label, value = quick_entry(st['cursor'])
+                    if name == 'QUICK_TITLE':
                         vals = [(ord(ch), None, None) for ch in label.ljust(n)]
                     else:
                         vals = field_cells(value, W_VAL[value], st, r, False, False) if value else []
+                        if value == 'SCANV' and not st['scanning']:
+                            vals = [(ord(ch), None, None) for ch in 'Ready']
                         vals += [(32, None, None)] * (n - len(vals))
                 else:
                     vals = field_cells(name, n, st, r, sel, edit)[:n]
@@ -678,13 +676,12 @@ BOOT_COLS = (21, 44)
 
 def emit_pages(ps):
     live = [(r, c) for r in LIVE_ROWS for c in range(LIVE_COLS[0], LIVE_COLS[1] + 1)]
-    panel = [(r, c) for r in range(TOP, BOT + 1) for c in range(P0, P1 + 1)]
+    panel = [(r, c) for r in range(PANE_TOP, PANE_BOTTOM + 1) for c in range(P0, P1 + 1)]
     boot = [(r, c) for r in range(BOOT_ROWS[0], BOOT_ROWS[1] + 1)
             for c in range(BOOT_COLS[0], BOOT_COLS[1] + 1)]
     side = [(r, c) for r in range(TOP, BOT + 1) for c in range(S0, S1 + 1)]
-    extra = ([(r, c) for r in range(CHROME_ROWS[0], TOP) for c in range(S0, D1 + 1)]
-             + [(r, c) for r in range(TOP, BOT + 1) for c in (S1 + 1, P1 + 1, *range(D0, D1 + 1))]
-             + [(r, c) for r in range(BOT + 1, CHROME_ROWS[1] + 1) for c in range(S0, D1 + 1)])
+    extra = ([(r, c) for r in range(CHROME_ROWS[0], TOP) for c in range(S0, SHELL_RIGHT + 1)]
+             + [(r, c) for r in range(BOT + 1, CHROME_ROWS[1] + 1) for c in range(S0, SHELL_RIGHT + 1)])
     regions = [live] + [panel] * (len(ps) - 1) + [boot, side, extra]
     starts = [0]
     for region in regions:
@@ -692,7 +689,7 @@ def emit_pages(ps):
     assert starts[-1] <= 3 * 1024
 
     def compact(template_pages):
-        for p, region in zip(template_pages + [boot_page(), navigation_column(), detail_column()], regions):
+        for p, region in zip(template_pages + [boot_page(), navigation_column(), menu_chrome()], regions):
             stored = set(region)
             assert all(not val for r, row in enumerate(p.t) for c, val in enumerate(row)
                        if (r, c) not in stored)
@@ -704,14 +701,15 @@ def emit_pages(ps):
              f'reg [17:0] tmpl [0:{len(normal) - 1}];',
              f"localparam [11:0] TMPL_FIRST_MENU = 12'd{starts[1]}, TMPL_RECEIVERS = 12'd{starts[2]},",
              f"                   TMPL_SETTINGS = 12'd{starts[3]}, TMPL_SIGNAL = 12'd{starts[4]},",
-             f"                   TMPL_BOOT = 12'd{starts[5]}, TMPL_STATUS = 12'd{starts[6]}, TMPL_DETAIL = 12'd{starts[7]};",
+             f"                   TMPL_BOOT = 12'd{starts[5]}, TMPL_STATUS = 12'd{starts[6]}, TMPL_CHROME = 12'd{starts[7]};",
              f"localparam [6:0] LIVE_LEFT = 7'd{LIVE_COLS[0]}, LIVE_RIGHT = 7'd{LIVE_COLS[1]},",
              f"                 STATUS_LEFT = 7'd{S0}, STATUS_RIGHT = 7'd{S1},",
-             f"                 DETAIL_LEFT = 7'd{D0}, DETAIL_RIGHT = 7'd{D1},",
+             f"                 SHELL_RIGHT = 7'd{SHELL_RIGHT},",
              f"                 PANEL_LEFT = 7'd{P0}, PANEL_RIGHT = 7'd{P1},",
              f"                 BOOT_LEFT = 7'd{BOOT_COLS[0]}, BOOT_RIGHT = 7'd{BOOT_COLS[1]};",
              "localparam [4:0] " + ', '.join(f"LIVE_ROW_{i} = 5'd{r}" for i, r in enumerate(LIVE_ROWS)) + ';',
              f"localparam [4:0] PANEL_TOP = 5'd{TOP}, PANEL_BOTTOM = 5'd{BOT},",
+             f"                 PANE_TOP = 5'd{PANE_TOP}, PANE_BOTTOM = 5'd{PANE_BOTTOM},",
              f"                 CHROME_TOP = 5'd{CHROME_ROWS[0]}, CHROME_BOTTOM = 5'd{CHROME_ROWS[1]},",
              f"                 BOOT_TOP = 5'd{BOOT_ROWS[0]}, BOOT_BOTTOM = 5'd{BOOT_ROWS[1]};",
              'initial begin']
@@ -731,20 +729,12 @@ def emit_pages(ps):
         lines.append('`endif')
         i = end
     lines.extend(freq_lines() + ['end'])
-    lines += ['function [121:0] detail_entry; input [2:0] page, cursor;',
-              '    case ({page, cursor})']
-    for page, count in [(1, 8), (2, 1), (3, 7), (4, 5)]:
-        for cursor in range(count):
-            label, value = details(page, cursor)
-            assert len(label) <= 14
-            def row(l, v):
-                return f"""        6'd{page * 8 + cursor}: detail_entry = {{"{l:<14}", 4'd{W_VAL.get(v, 0)}, 6'd{FID.get(v, 0)}}};"""
-            h = details(page, cursor, h90=True)
-            if (label, value) == h:
-                lines.append(row(label, value))
-            else:
-                lines += ['`ifdef TRI_MENU_H90', row(*h), '`else', row(label, value), '`endif']
-    lines += ["""        default: detail_entry = {"              ", 10'd0};""", '    endcase', 'endfunction']
+    lines += ['function [121:0] quick_info; input [2:0] cursor;', '    case (cursor)']
+    for cursor in range(len(MAIN_ITEMS)):
+        label, value = quick_entry(cursor)
+        assert len(label) <= 14
+        lines.append(f"""        3'd{cursor}: quick_info = {{"{label:<14}", 4'd{W_VAL.get(value, 0)}, 6'd{FID.get(value, 0)}}};""")
+    lines += ["""        default: quick_info = {"              ", 10'd0};""", '    endcase', 'endfunction']
     (RTL / 'osd_pages.vh').write_text('\n'.join(lines) + '\n')
 
 

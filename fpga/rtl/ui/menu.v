@@ -84,7 +84,7 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
                      F_SCANV = 9, F_RECV = 10, F_RXCNT = 11, F_RXROW = 12, F_GAINV = 13, F_AFCV = 14, F_BRIGHTV = 15,
                      F_CALV = 16, F_EDL = 17, F_EDR = 18, F_MODEV = 19,
                      F_ASPV = 20, F_LOGOV = 21, F_LOGO = 22, F_KLOCKV = 23, F_ASYNCV = 24, F_NFILTV = 25, F_HZ90V = 26,
-                     F_BOOTBLD = 27, F_BOOTVER = 28, F_BOOTRX = 29, F_BOOTSD = 30, F_NATIVEV = 31, F_FOCUS = 32, F_DETAIL_TITLE = 33, F_DETAIL_VALUE = 34;    // gen_osd.py FIELDS
+                     F_BOOTBLD = 27, F_BOOTVER = 28, F_BOOTRX = 29, F_BOOTSD = 30, F_NATIVEV = 31, F_FOCUS = 32, F_QUICK_TITLE = 33, F_QUICK_VALUE = 34;    // gen_osd.py FIELDS
     localparam [4:0] ITEM0 = 5'd7;
     // ---- slow clock ---------------------------------------------------------------
     localparam MS = CLK_HZ / 1000;
@@ -353,7 +353,7 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
     reg [15:0] freq [0:47];
 `include "osd_pages.vh"
     reg [10:0] ra; reg [6:0] rc; reg [4:0] rr;      // cell address, column, row
-    reg [11:0] template_addr, status_addr, detail_addr;
+    reg [11:0] template_addr, status_addr, chrome_addr;
     wire [2:0] pg = open ? page : 3'd0;
     wire [2:0] root_cursor = page == 3'd2 ? 3'd4 : page == 3'd3 ? 3'd6 : page == 3'd4 ? 3'd5 : cursor;
     wire [2:0] pane = pg != 3'd1 ? pg :
@@ -382,13 +382,13 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
     // Read the shared status card and the active page through one ROM port.
     wire status_cell = template_kind == TEMPLATE_MENU &&
         rr >= PANEL_TOP && rr <= PANEL_BOTTOM && rc >= STATUS_LEFT && rc <= STATUS_RIGHT;
-    wire detail_cell = template_kind == TEMPLATE_MENU &&
-        ((((rr >= CHROME_TOP && rr < PANEL_TOP) || (rr > PANEL_BOTTOM && rr <= CHROME_BOTTOM)) &&
-          rc >= STATUS_LEFT && rc <= DETAIL_RIGHT) ||
-         (rr >= PANEL_TOP && rr <= PANEL_BOTTOM &&
-          ((rc >= DETAIL_LEFT && rc <= DETAIL_RIGHT) || rc == STATUS_RIGHT + 7'd1 || rc == PANEL_RIGHT + 7'd1)));
+    wire chrome_cell = template_kind == TEMPLATE_MENU &&
+        ((rr >= CHROME_TOP && rr < PANEL_TOP) || (rr > PANEL_BOTTOM && rr <= CHROME_BOTTOM)) &&
+        rc >= STATUS_LEFT && rc <= SHELL_RIGHT;
+    wire shell_cell = template_kind == TEMPLATE_MENU &&
+        rr >= PANEL_TOP && rr <= PANEL_BOTTOM && rc >= STATUS_LEFT && rc <= SHELL_RIGHT;
     wire template_cell =
-        template_kind == TEMPLATE_MENU ? rr >= PANEL_TOP && rr <= PANEL_BOTTOM && rc >= PANEL_LEFT && rc <= PANEL_RIGHT :
+        template_kind == TEMPLATE_MENU ? rr >= PANE_TOP && rr <= PANE_BOTTOM && rc >= PANEL_LEFT && rc <= PANEL_RIGHT :
         template_kind == TEMPLATE_BOOT ? rr >= BOOT_TOP && rr <= BOOT_BOTTOM && rc >= BOOT_LEFT && rc <= BOOT_RIGHT :
         (rr == LIVE_ROW_0 || rr == LIVE_ROW_1 || rr == LIVE_ROW_2) && rc >= LIVE_LEFT && rc <= LIVE_RIGHT;
     wire slide_panel = template_kind == TEMPLATE_MENU && template_cell;
@@ -396,13 +396,13 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
     wire panel_gap = slide_panel && (scan_from_right ?
         rc < PANEL_LEFT + {4'd0, scan_shift} : rc > PANEL_RIGHT - {4'd0, scan_shift});
     wire [11:0] pane_addr = scan_from_right ? template_addr - shift : template_addr + shift;
-    reg [17:0] tw_t; reg tw_sel, tw_menu, tw_nav, tw_gap, tw_detail; reg [10:0] wa1; reg [4:0] rr1;
+    reg [17:0] tw_t; reg tw_sel, tw_menu, tw_nav, tw_gap, tw_chrome; reg [10:0] wa1; reg [4:0] rr1;
     wire [17:0] tw = tw_sel ? 18'd0 : tw_gap ? 18'h30020 : tw_t;    // mask outside the stored rectangles after the BRAM read
     reg [15:0] fq;
     always @(posedge clk) begin
         if (rst || ra == 11'd1319) begin
             ra <= 11'd0; rc <= 7'd0; rr <= 5'd0;
-            status_addr <= TMPL_STATUS; detail_addr <= TMPL_DETAIL;
+            status_addr <= TMPL_STATUS; chrome_addr <= TMPL_CHROME;
             scan_shift <= slide_shift; scan_from_right <= slide_from_right;
             template_kind <= boot ? TEMPLATE_BOOT : pg == 3'd0 ? TEMPLATE_LIVE : TEMPLATE_MENU;
             template_addr <= boot ? TMPL_BOOT : pane == 3'd1 ? TMPL_FIRST_MENU :
@@ -413,12 +413,12 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
             if (rc == 7'd65) begin rc <= 7'd0; rr <= rr + 5'd1; end
             else rc <= rc + 7'd1;
             if (status_cell) status_addr <= status_addr + 12'd1;
-            if (detail_cell) detail_addr <= detail_addr + 12'd1;
+            if (chrome_cell) chrome_addr <= chrome_addr + 12'd1;
             if (template_cell) template_addr <= template_addr + 12'd1;
         end
-        tw_t <= tmpl[status_cell ? status_addr : detail_cell ? detail_addr : pane_addr];
-        tw_nav <= status_cell; tw_gap <= panel_gap; tw_detail <= detail_cell;
-        tw_sel <= !(template_cell || status_cell || detail_cell);
+        tw_t <= tmpl[status_cell ? status_addr : chrome_cell ? chrome_addr : pane_addr];
+        tw_nav <= status_cell; tw_gap <= panel_gap || (shell_cell && !status_cell && !template_cell); tw_chrome <= chrome_cell;
+        tw_sel <= !(template_cell || status_cell || chrome_cell || shell_cell);
         tw_menu <= template_kind == TEMPLATE_MENU;
         wa1 <= ra; rr1 <= rr; fq <= freq[channel];
     end
@@ -448,16 +448,16 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
     endfunction
     wire [5:0] cell_fid = tw[12:7];
     wire [6:0] fi = tw[6:0];
-    wire [121:0] detail_info = detail_entry(page, cursor);
-    wire [111:0] detail_title = detail_info[121:10];
-    wire [3:0] detail_width = detail_info[9:6];
-    wire [5:0] fid = cell_fid != F_DETAIL_VALUE ? cell_fid :
-                     fi < {3'd0, detail_width} ? detail_info[5:0] : F_DETAIL_VALUE;
-    wire [3:0] detail_char = 4'd13 - fi[3:0];
+    wire [121:0] quick_entry = quick_info(cursor);
+    wire [111:0] quick_title = quick_entry[121:10];
+    wire [3:0] quick_width = quick_entry[9:6];
+    wire [5:0] fid = cell_fid != F_QUICK_VALUE ? cell_fid :
+                     fi < {3'd0, quick_width} ? quick_entry[5:0] : F_QUICK_VALUE;
+    wire [3:0] quick_char = 4'd13 - fi[3:0];
     wire [4:0] sel_row = open ? (page == 3'd2 ? ITEM0 + 5'd3 : ITEM0 + {2'b0, cursor}) : (toast_ms != 11'd0 ? 5'd1 : 5'd31);
     wire       trail = tw_nav && page != 3'd1;
     wire       is_sel = tw_nav ? rr1 == ITEM0 + {2'b0, root_cursor} :
-        !tw_detail && rr1 == sel_row && (!open || page != 3'd1 || edit);
+        !tw_chrome && rr1 == sel_row && (!open || page != 3'd1 || edit);
     wire       is_edit = is_sel && !tw_nav && edit && open;
     wire [1:0] nact = {1'b0, fresh[0]} + {1'b0, fresh[1]} + {1'b0, fresh[2]};
     // per-row C5 (receivers page) and per-slot C5 (live bars)
@@ -485,8 +485,8 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
         fch = fi; fgv = 1'b0; ffg = WHITE; fbv = 1'b0; fbg = BG_VIDEO; ss = 5'd31; si = 4'd0; su = 1'b0; bo = 7'd0; bg_k = 2'd0;
         case (fid)
             6'd0: fch = fi;
-            F_DETAIL_TITLE: fch = detail_title[{detail_char, 3'b000} +: 7];
-            F_DETAIL_VALUE: fch = SP;
+            F_QUICK_TITLE: fch = quick_title[{quick_char, 3'b000} +: 7];
+            F_QUICK_VALUE: fch = SP;
             F_CAPL, F_CAPR: begin
                 fch = fid == F_CAPL ? G_CAPL : G_CAPR; fgv = 1'b1;
                 ffg = is_edit ? DARKFG : is_sel ? ACCENT : PANELFG;
@@ -509,7 +509,12 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
             F_VSTD: begin ss = !locked ? 5'd0 : pal ? 5'd1 : 5'd2; si = fi[3:0] + 4'd1; su = 1'b1; end
             F_SCANV: begin
                 fch = SP;
-                if (scanning) case (fi)
+                if (!scanning && cell_fid == F_QUICK_VALUE) begin
+                    case (fi)
+                        0: fch = "R"; 1: fch = "e"; 2: fch = "a"; 3: fch = "d"; 4: fch = "y";
+                        default: fch = SP;
+                    endcase
+                end else if (scanning) case (fi)
                     7'd0: fch = G_SEGON;
                     7'd1: fch = scan_ch >= 6'd9  ? G_SEGON : G_SEGOFF;
                     7'd2: fch = scan_ch >= 6'd19 ? G_SEGON : G_SEGOFF;

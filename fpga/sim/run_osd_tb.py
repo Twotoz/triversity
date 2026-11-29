@@ -84,7 +84,7 @@ def main():
             st['build'] = 'HDMI' if hdmi else 'LCD'
             bv = G.boot_video()
             video = [[widen(int(bv[y][x])) for x in range(800)] for y in range(480)]
-        want = np.asarray(G.render(g, G.fill(ps, st, h90=h90), video)).astype(int)
+        want = np.asarray(G.render(g, G.fill(ps, st), video)).astype(int)
         if hdmi:
             want = want[:, 40:760]
         want565 = (want[..., 0] >> 3) << 11 | (want[..., 1] >> 2) << 5 | want[..., 2] >> 3

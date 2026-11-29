@@ -122,11 +122,13 @@ module lcd_out (
     localparam [9:0] LAG_W = 10'd32, VFRONT = VSTART + NROW;
     wire [9:0]  PT = VFRAME - 10'd2 * ((pal_out ? 10'd20 : 10'd18) + LAG_W);
     wire [9:0]  VT = VFRAME;
-    // trim per blank scanline: +-64 clocks near the target (16 lines: ~1 line a
-    // frame), +-256 while far off (~4 lines a frame, the old frame lock's pace)
+    // trim per blank scanline (16 of them): +-8 clocks while the frame start is
+    // more than 128 clocks off (holds the crystals' drift with barely changed
+    // lines), +-64 beyond 2 lines, +-256 beyond 8 lines (the old lock's pace)
     reg signed [2:0] trim_request, porch_trim;
     wire porch_adjust = lv >= VFRONT && lv < VFRONT + 10'd16;
-    wire [10:0] trim_clocks = porch_trim == 3'sd2 || porch_trim == -3'sd2 ? 11'd256 : 11'd64;
+    wire [2:0]  trim_mag = porch_trim[2] ? -porch_trim : porch_trim;
+    wire [10:0] trim_clocks = trim_mag == 3'd3 ? 11'd256 : trim_mag == 3'd2 ? 11'd64 : 11'd8;
     wire [10:0] line_clocks = !porch_adjust || porch_trim == 0 ? HHALF :
                               porch_trim[2] ? HHALF - trim_clocks : HHALF + trim_clocks;
 `else
@@ -143,10 +145,13 @@ module lcd_out (
     wire signed [10:0] eh = e0 > $signed({2'b0, VFRAME[9:1]}) ? e0 - $signed({1'b0, VFRAME}) :
                             e0 < -$signed({2'b0, VFRAME[9:1]}) ? e0 + $signed({1'b0, VFRAME}) : e0;
 `ifdef TRI_LCDBUF
+    // the frame start's offset in clocks (a line counted as 1024: only the fine tier uses it)
+    wire signed [20:0] ec = {{10{eh[10]}}, eh} * 21'sd1024 + $signed({10'd0, hc});
     always @(posedge clk) begin
         if (rst || hz90 == 2'd0 || !locked || pal != pal_out) trim_request <= 0;
         else if (field_ev)
-            trim_request <= eh > 11'sd8 ? 3'sd2 : eh > 11'sd2 ? 3'sd1 : eh < -11'sd8 ? -3'sd2 : eh < -11'sd2 ? -3'sd1 : 3'sd0;
+            trim_request <= eh > 11'sd8 ? 3'sd3 : eh > 11'sd2 ? 3'sd2 : ec > 21'sd128 ? 3'sd1 :
+                            eh < -11'sd8 ? -3'sd3 : eh < -11'sd2 ? -3'sd2 : ec < -21'sd128 ? -3'sd1 : 3'sd0;
         if (rst) porch_trim <= 0;
         else if (end_line && lv == VFRONT - 10'd1) porch_trim <= trim_request;
     end

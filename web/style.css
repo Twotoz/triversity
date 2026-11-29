@@ -324,3 +324,11 @@ a.link-action { min-height: 44px; display: inline-flex; align-items: center; bor
 a.link-action:hover { background: #303841; }
 a.link-action[aria-disabled] { pointer-events: none; opacity: .5; }
 @media (max-width: 520px) { .field-pair { grid-template-columns: 1fr; } }
+/* the web flasher's two steps: C5 firmware, then the Tang's FPGA */
+.flash-intro { color: var(--muted); margin: -4px 0 20px; }
+.step-section { margin-top: 36px; }
+.step-head { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 14px; }
+.step-no { flex: none; width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+           background: var(--accent); color: #fff; font-weight: 600; font-size: 15px; }
+.step-title { margin: 2px 0 2px; font-size: 17px; font-weight: 600; }
+.step-sub { margin: 0; color: var(--muted); font-size: 14px; }

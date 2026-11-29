@@ -83,8 +83,16 @@
       </section>
 
       <h2 id="tools" class="section-title">Web flasher</h2>
+      <p class="flash-intro">Two parts, two USB connections: first the firmware of the three C5 receivers, then the FPGA bitstream of the Tang Nano 20K.</p>
       <div id="unsupportedWarning" class="warning" role="status" hidden>USB needs a desktop browser with Web Serial, such as Chrome or Edge. You can still download the builds here.</div>
-      <section id="firmwareView" aria-label="C5 firmware">
+      <section id="firmwareView" aria-labelledby="c5Title">
+        <div class="step-head">
+          <span class="step-no">1</span>
+          <div>
+            <h3 id="c5Title" class="step-title">C5 receivers · firmware</h3>
+            <p class="step-sub">The three Seeed XIAO ESP32-C5, one at a time, each over its own USB-C (Web Serial).</p>
+          </div>
+        </div>
         <div class="panel">
           <div class="sources" role="group" aria-label="Firmware source">
             <button type="button" id="tabRelease" aria-pressed="true" class="source-button active">Triversity</button>
@@ -158,9 +166,14 @@
         </details>
       </section>
 
-      <section class="project-info" id="bitstream" aria-labelledby="bitstreamTitle">
-        <h2 id="bitstreamTitle">FPGA bitstream</h2>
-        <p>Connect the Tang Nano 20K with its own USB-C, pick the build for your screen and flash it straight from the browser. The LCD and HDMI share pins: flash the one you use.</p>
+      <section id="bitstream" class="step-section" aria-labelledby="bitstreamTitle">
+        <div class="step-head">
+          <span class="step-no">2</span>
+          <div>
+            <h3 id="bitstreamTitle" class="step-title">Tang Nano 20K · FPGA</h3>
+            <p class="step-sub">The FPGA board, over its own USB-C (WebUSB). Pick the build for your screen: the LCD and HDMI share pins.</p>
+          </div>
+        </div>
         <div id="webusbWarning" class="warning" role="status" hidden>Flashing the Tang needs WebUSB, in a desktop Chrome or Edge. You can still download the bitstream here.</div>
         <div class="panel">
           <div class="field-pair">

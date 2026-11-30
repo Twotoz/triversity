@@ -41,6 +41,8 @@ module hq_ui #(parameter CLK_HZ = 33750000) (
     output wire [2:0]  menu_t,
     output wire        s_set,
     output wire [1:0]  hz90,               // the 90 Hz HDMI build's output mode (not in this UI: Free)
+    input  wire [23:0] mix_w_a,            // the combiner's weights (menu.v's mix bars; unused here)
+    input  wire        mix_fo_a,
     output wire        boot,               // no start-up screen in this UI
     output wire        bl_pwm
 );

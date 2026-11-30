@@ -27,6 +27,8 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
     input  wire        s1_n,             // Tang S1, active low: DOWN
     input  wire        s2_n,             // Tang S2, active low: SELECT (held: close)
     input  wire        locked_a,         // video (clk_a domain, slow)
+    input  wire [23:0] mix_w_a,          // the combiner's weights in use {C, B, A} (clk_a domain)
+    input  wire        mix_fo_a,         // the failover carries one branch (A lost or clearly worse)
     input  wire        pal_a,
     input  wire [15:0] sync_q_a,
     input  wire [1:0]  dvr_state_a,      // dvr.v: 0 no card, 1 ready, 2 recording, 3 error
@@ -76,6 +78,7 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
 `endif
     // ---- glyphs, colours, fields (gen_osd.py) ------------------------------------
     localparam [6:0] G_LOGO0 = 22,
+                     G_MIX0 = 36, G_MIX1 = 64, G_MIX2 = 94, G_MIX3 = 96, G_MIX4 = 35, G_MIX5 = 127,   // gen_osd.py MIXBAR: $ @ ^ ` # DEL
                      G_CAPL = 1, G_CAPR = 2, G_DOT = 8, G_CHL = 9, G_CHR = 10, G_BARS = 13, G_SEGON = 18,
                      G_SEGOFF = 19, G_MID = 20, G_CHECK = 21, SP = 32;
     localparam [2:0] WHITE = 0, GREY = 1, ACCENT = 2, RED = 3, GREEN = 4, AMBER = 5, DARKFG = 6, PANELFG = 7;
@@ -146,6 +149,28 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
         |(fresh & (~owner_fresh | (native_applied ^ {3{native_requested}}))));
     // a C5 that works: heard, and not reporting its DC fault (flags bit 3)
     wire [2:0] c5ok = fresh & ~{st_flags[2][3], st_flags[1][3], st_flags[0][3]};
+    // ---- mix bars: each C5's share of the combined signal -------------------------
+    // The weights ramp by one a step (mrc3_core), so a sample taken across the
+    // clock boundary is at most a step off: enough for a bar. A bar is three
+    // cells of five steps (MIXBAR glyphs): mix_q = round(15 w / sum), one C5 a
+    // time by repeated subtraction (16 clocks), a fresh share every ~50 clocks.
+    reg  [23:0] mix_w1, mix_w2; reg [1:0] mix_fo2;
+    always @(posedge clk) begin mix_w1 <= mix_w_a; mix_w2 <= mix_w1; mix_fo2 <= {mix_fo2[0], mix_fo_a}; end
+    wire [9:0]  mix_sum = {2'd0, mix_w2[7:0]} + {2'd0, mix_w2[15:8]} + {2'd0, mix_w2[23:16]};
+    reg  [3:0]  mix_q [0:2];
+    reg  [1:0]  mix_k; reg [3:0] mix_n; reg [14:0] mix_acc; reg mix_go;
+    wire [7:0]  mix_wk = mix_k == 2'd0 ? mix_w2[7:0] : mix_k == 2'd1 ? mix_w2[15:8] : mix_w2[23:16];
+    wire [12:0] mix_t = {mix_wk, 5'd0} - {4'd0, mix_wk, 1'b0};          // 30 w
+    always @(posedge clk) begin
+        if (rst) begin mix_k <= 2'd0; mix_go <= 1'b1; mix_q[0] <= 4'd0; mix_q[1] <= 4'd0; mix_q[2] <= 4'd0; end
+        else if (mix_go) begin mix_acc <= {5'd0, mix_sum}; mix_n <= 4'd0; mix_go <= 1'b0; end
+        else if (mix_sum != 10'd0 && mix_acc <= {2'd0, mix_t} && mix_n != 4'd15) begin
+            mix_n <= mix_n + 4'd1; mix_acc <= mix_acc + {4'd0, mix_sum, 1'b0};   // (2 n + 1) sum <= 30 w
+        end else begin
+            mix_q[mix_k] <= mix_sum == 10'd0 ? 4'd0 : mix_n;
+            mix_k <= mix_k == 2'd2 ? 2'd0 : mix_k + 2'd1; mix_go <= 1'b1;
+        end
+    end
     // the menu's setting (stored) and what is fused now: the setting, less a C5
     // that is missing or faulty, back to the setting as soon as it works again
     // (a C5 still starting at the end of the start-up screen used to cost the
@@ -410,6 +435,11 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
     // per-row C5 (receivers page) and per-slot C5 (live bars)
     wire [1:0] rk  = rr1 - ITEM0;
     wire [1:0] bk  = fi < 7'd5 ? 2'd0 : fi < 7'd9 ? 2'd1 : 2'd2;
+    wire [6:0] mx_c = fi - 7'd2 - {3'd0, bk, 2'd0};      // mix bars: cell 0..2 of the receiver's bar
+    // that cell's fill, 0..5 fifths: the share's 15 steps less five a cell before it
+    wire [4:0] mx_q5 = {1'b0, mix_q[bk]};
+    wire [4:0] mx_lo = mx_c[1:0] == 2'd0 ? 5'd0 : mx_c[1:0] == 2'd1 ? 5'd5 : 5'd10;
+    wire [2:0] mx_f  = mx_q5 <= mx_lo ? 3'd0 : mx_q5 >= mx_lo + 5'd5 ? 3'd5 : mx_q5[2:0] - mx_lo[2:0];
     // C/N whole dB of C5 rk: magnitude rounded, sign
     wire [11:0] cnr = st_cn[rk];
     wire        cn_neg = cnr < 12'd1000;
@@ -535,6 +565,19 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
             end
             F_RXBAR: begin
                 if (fi == 7'd0 || fi == 7'd13) begin fch = fi == 7'd0 ? G_CAPL : G_CAPR; fgv = 1'b1; ffg = PANELFG; fbv = 1'b1; fbg = BG_VIDEO; end
+`ifdef TRI_MIXBARS
+                // mix: the C5's letter, then a bar of three cells (A 1-4, B 5-8,
+                // C 9-12) filled in 15 steps by its share; the failover's one
+                // branch in amber. Drawn as glyphs: the menu re-colours BG_BAR.
+                else if (fi == 7'd1 || fi == 7'd5 || fi == 7'd9) begin
+                    fch = bk == 2'd0 ? "A" : bk == 2'd1 ? "B" : "C"; fgv = 1'b1;
+                    ffg = fresh[bk] ? (mix_q[bk] != 4'd0 ? (mix_fo2[1] ? AMBER : WHITE) : GREY) : GREY;
+                end else if (fi >= 7'd1 && fi <= 7'd12) begin
+                    fgv = 1'b1; ffg = mix_fo2[1] && mix_q[bk] != 4'd0 ? AMBER : ACCENT;
+                    fch = !fresh[bk] || mx_f == 3'd0 ? G_MIX0 : mx_f == 3'd1 ? G_MIX1 : mx_f == 3'd2 ? G_MIX2 :
+                          mx_f == 3'd3 ? G_MIX3 : mx_f == 3'd4 ? G_MIX4 : G_MIX5;
+                end else fch = SP;
+`else
                 else if (fi == 7'd2 || fi == 7'd6 || fi == 7'd10) begin
                     fch = bk == 2'd0 ? "A" : bk == 2'd1 ? "B" : "C"; fgv = 1'b1; ffg = fresh[bk] && bk <= mode ? WHITE : GREY;
                 end else if (fi == 7'd3 || fi == 7'd7 || fi == 7'd11) begin
@@ -542,6 +585,7 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
                     fch = !fresh[bk] ? G_BARS : st_sig[bk] >= 7'd88 ? G_BARS + 7'd4 : st_sig[bk] >= 7'd63 ? G_BARS + 7'd3 :
                           st_sig[bk] >= 7'd38 ? G_BARS + 7'd2 : st_sig[bk] >= 7'd13 ? G_BARS + 7'd1 : G_BARS;
                 end else fch = SP;
+`endif
             end
             F_RXROW: begin
                 fch = SP;

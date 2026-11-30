@@ -54,6 +54,8 @@ TRIES="${TRIES:-default 3:0.8 1:0.8 1:0.7 5:0.8 6:0.8 7:0.8 8:0.8 2:0.7 3:0.7}"
 [ "${HDMI:-0}" = 1 ] && TRIES="${TRIES_HDMI:-3:0.8 1:0.8 1:0.7 5:0.8 6:0.8 7:0.8 8:0.8 2:0.7 3:0.7 4:0.7}"
 [ -n "${PLACEMENT:-}" ] && TRIES="$PLACEMENT"
 [ -n "${PNR_OPTS+x}" ] && TRIES="opts"
+# the OSD's receiver bar shows each C5's share of the mix (menu.v; the DVR menus ignore it)
+DEF="$DEF -DTRI_MIXBARS"
 OUT="triversity"; [ "${HQDVR:-0}" = 1 ] && OUT="triversity_hqdvr"; [ "${TRIDVR:-0}" = 1 ] && OUT="triversity_dvr"; [ "${HDMI:-0}" = 1 ] && OUT="${OUT}_hdmi"; [ "${HDMI90:-0}" = 1 ] && OUT="triversity_hdmi90"
 "$YOSYS" -q -l "$B/yosys.log" -p "read_verilog $DEF $INC $SRC; synth_gowin -family gw2a ${SYNTH_OPTS--nodsp} -top tri_top -json $B/triversity.json"
 ok=0

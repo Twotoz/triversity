@@ -96,8 +96,9 @@ right): cameras start the picture up to ~1.1 us after the standard, a black
 bar at the edge otherwise. The DVR keeps the full line. The buffered LCD holds
 the camera's pace with a frequency lock: the panel moves the whole picture a
 line whenever the frame length steps, so the frame length moves one clock a
-field and every frame keeps 525 / 625 lines. LCD-TRIDVR is available as the
-`fpga-lcd-tridvr` artifact when its pull-request or manual FPGA build passes.
+field and every frame keeps 525 / 625 lines. LCD-TRIDVR (three C5s next to
+the DVR) does not place yet (utilisation limit); it is a manual FPGA build only
+(`fpga-lcd-tridvr` artifact), not in the pull-request checks.
 Automatic releases carry six variants. To include HDMI90, manually run the
 Release workflow with `include_hdmi90` enabled.
 

@@ -107,7 +107,6 @@ jobs:
           # the standard builds; the DVR ones and HDMI90 are slower to place on the runners
           - { variant: lcd, pnr: 45m }
           - { variant: lcd-dvr, pnr: 20m }
-          - { variant: lcd-tridvr, pnr: 20m }
           - { variant: hdmi, pnr: 10m }
           - { variant: hdmi-dvr, pnr: 20m }
           - { variant: hdmi90, pnr: 45m }

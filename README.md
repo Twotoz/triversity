@@ -67,20 +67,29 @@ for your screen:
 | build | file | output | picture | OSD | DVR | `fpga/build.sh` |
 |---|---|---|---|---|:---:|---|
 | **LCD** | `triversity_lcd.fs` | 800x480 RGB LCD | fixed panel timing from an SDRAM field buffer, ~3 ms behind the camera | full menu | ❌ | `NODVR=1 LCDBUF=1` |
-| **LCD-DVR** | `triversity_lcd_dvr.fs` | 800x480 RGB LCD | locked to the camera, line by line | compact | ✅ | `TRIDVR=1` |
+| **LCD-DVR** | `triversity_lcd_dvr.fs` | 800x480 RGB LCD | locked to the camera, line by line; Diversity (A + B) | compact | ✅ | `TRIDVR=1 NOC=1` |
 | **HDMI** | `triversity_hdmi.fs` | HDMI 720x480p60 / 720x576p50 | locked to the camera, line by line | full menu | ❌ | `HDMI=1 NODVR=1` |
-| **HDMI-DVR** | `triversity_hdmi_dvr.fs` | HDMI 720x480p60 / 720x576p50 | locked to the camera, line by line | compact | ✅ | `TRIDVR=1 HDMI=1` |
+| **HDMI-DVR** | `triversity_hdmi_dvr.fs` | HDMI 720x480p60 / 720x576p50 | locked to the camera, line by line; Diversity (A + B) | compact | ✅ | `TRIDVR=1 HDMI=1 NOC=1` |
 | **HDMI90** | `triversity_hdmi90.fs` | HDMI 720x480 @ 89.9 Hz / 720x576 @ 90 Hz | field buffer, up to a field + a frame late | full menu | ❌ | `HDMI90=1` |
-| **LCD-DEBUG** | `triversity_lcd_debug.fs` | as LCD | as LCD, plus the live status on the Tang's USB serial | full menu | ❌ | `NODVR=1 LCDBUF=1 DEBUG=1` |
+| **LCD-DEBUG** | `triversity_lcd_debug.fs` | 800x480 RGB LCD | locked to the camera, line by line, plus the live status on the Tang's USB serial | full menu | ❌ | `NODVR=1 DEBUG=1` |
 | **HDMI-DEBUG** | `triversity_hdmi_debug.fs` | as HDMI | as HDMI, plus the live status | full menu | ❌ | `HDMI=1 NODVR=1 DEBUG=1` |
 
 DVR: the HQ DVR, a colour JPEG of every field to the TF card. The full menu
 does not fit next to it, so the DVR builds have the compact OSD (`hq_ui.v`,
 7-segment glyphs, the live view only): UP / DOWN channel, SELECT record on /
-off, SELECT held Triversity -> Diversity -> Single; Keep lock, Adaptive sync
+off, SELECT held Diversity -> Single; Keep lock, Adaptive sync
 and Noise filter on, Direct Gain and AFC as the C5s keep them. Aspect (4:3 / 16:9 / Stretch / Auto) on the LCD builds; on HDMI the screen
 scales. The LCD buffer and the DVR both use the SDRAM, so LCD-DVR is not
-buffered. Pull-request CI builds all seven variants. Automatic releases carry
+buffered. The DVR builds fuse two C5s (A + B): the combiner's carrier tracking
+for a third does not fit next to the DVR. LCD-DEBUG drives the LCD line by
+line: the buffered LCD and the log do not fit together.
+
+The live picture has an overscan (18 of 800 columns off the left, 8 off the
+right): cameras start the picture up to ~1.1 us after the standard, a black
+bar at the edge otherwise. The DVR keeps the full line. The buffered LCD holds
+the camera's pace with a frequency lock: the panel moves the whole picture a
+line whenever the frame length steps, so the frame length moves one clock a
+field and every frame keeps 525 / 625 lines. Pull-request CI builds all seven variants. Automatic releases carry
 the six variants other than HDMI90. To include HDMI90, manually run the Release
 workflow with `include_hdmi90` enabled.
 
@@ -139,8 +148,10 @@ top, and below it C5 A / B / C, the build and its git commit, the channel, the
 SD card and the video. A C5's dot is green once it is heard, red when it
 reports its DC fault or is still silent after 1 s. The screen stays at least
 1 s, then goes when there is video or on Select, after 3 s at the latest (also
-with no C5 at all: then the picture is black and the menu still works). Leaving
-it, the mode drops to Diversity (A and B work) or Single when C5s are missing.
+with no C5 at all: then the picture is black and the menu still works). The
+mode setting stays as set: a C5 that is missing or reports its DC fault is left
+out of the fusion until it works (Diversity or Single meanwhile), also when it
+starts later than the screen.
 
 ![Start-up screen](docs/osd_boot.png)
 

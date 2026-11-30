@@ -32,7 +32,9 @@ SHOTS = [('boot', dict(boot=True, open=False, dvr=False, dvr_state=1)),
          ('system', dict(page=6, aspect=2, gain_model=1)),
          ('signal', dict(page=3, aspect=2)), ('live', dict(open=False, aspect=2)),
          ('live_channel', dict(open=False, channel=9, toast=True, aspect=2)),
-         ('no_signal', dict(open=False, channel=9, toast=True, locked=False, aspect=2))]
+         ('no_signal', dict(open=False, channel=9, toast=True, locked=False, aspect=2)),
+         ('receiver_footer', dict(channel=9, toast=True, locked=False, aspect=2, age=[0, 0, 0],
+                                  cn=[1184, 884, 0], flags=[33, 16, 8]))]
 # the HQ DVR build's screen (hq_ui.v, --hq): the live view only
 HQ_BASE = dict(BASE, open=False, mode=1, dvr=False, dvr_state=0, rec_s=0, age=[0, 0, 4095], sig=[78, 55, 0], aspect=3, hq=True)
 HQ_SHOTS = [('hq_live', {}), ('hq_nocard', dict(dvr=True)), ('hq_rec', dict(dvr=True, dvr_state=2, rec_s=83)),

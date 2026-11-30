@@ -59,7 +59,7 @@ BANDS = 'RABEFL'
 FIELDS = ['', 'CAPL', 'CAPR', 'LIVECH', 'REC', 'NOSIG', 'RXBAR', 'VSTD', 'CHVAL', 'SCANV', 'RECV', 'RXCNT',
           'RXROW', 'GAINV', 'AFCV', 'BRIGHTV', 'CALV', 'EDL', 'EDR', 'MODEV', 'ASPV', 'LOGOV', 'LOGO',
           'KLOCKV', 'ASYNCV', 'NFILTV', 'HZ90V',
-          'BOOTBLD', 'BOOTVER', 'BOOTRX', 'BOOTSD', 'NATIVEV', 'ROW_L', 'ROW_R']
+          'BOOTBLD', 'BOOTVER', 'BOOTRX', 'BOOTSD', 'NATIVEV', 'ROW_L', 'ROW_R', 'RXFOOT']
 FID = {n: i for i, n in enumerate(FIELDS)}
 
 # menu geometry
@@ -314,15 +314,9 @@ def menu_chrome():
     p.field(top, S0 + 6, 'LIVECH', 9, bg=BG_DARK)
     p.field(top, SHELL_RIGHT - 14, 'VSTD', 8, fg=GREY, bg=BG_DARK)
 
-    controls = [([ARR_U, ARR_D] + list(' Move / adjust'), GREY),
-                (list('Select / hold ') + [ARR_D], WHITE),
-                (list('Hold ') + [ARR_U] + list(' Back'), GREY)]
-    gap = 3
-    controls_width = sum(len(label) for label, _ in controls) + gap * (len(controls) - 1)
-    col = S0 + (strip_width - controls_width) // 2
-    for label, fg in controls:
-        p.put(bottom, col, label, fg=fg, bg=BG_DARK)
-        col += len(label) + gap
+    receivers_width = 3 * 16 - 1  # three 15-cell readouts, one space between each
+    p.field(bottom, S0 + (strip_width - receivers_width) // 2,
+            'RXFOOT', receivers_width, bg=BG_DARK)
 
     return p
 
@@ -453,6 +447,15 @@ def cn_text(raw):
     return ('-' if v < 0 and db else '') + str(db)
 
 
+def rx_state(st, k):
+    if st['age'][k] >= 3000:
+        return 'Off', GREY
+    if k > st['mode']:
+        return 'Idle', GREY
+    flags = st['flags'][k]
+    return ('DC!', RED) if flags & 8 else ('Lock', GREEN) if flags & 1 else ('Seek', AMBER)
+
+
 def field_cells(name, w, st, row, sel, edit):
     """[(char, fg or None, bg or None)] for a field; None keeps the template value."""
     K = lambda chars, fg=None, bg=None: [(c if isinstance(c, int) else ord(c), fg, bg) for c in chars]
@@ -559,6 +562,18 @@ def field_cells(name, w, st, row, sel, edit):
             out += [(32, None, None)] if k < 2 else []
         out += [(32, None, None)] * (w - 1 - len(out)) + [(CAP_R, PANEL, BG_VIDEO)]
         return out
+    if name == 'RXFOOT':
+        out = []
+        for k, label in enumerate('ABC'):
+            stale = st['age'][k] >= 3000
+            lvl = 0 if stale else min(4, (st['sig'][k] + 12) // 25)
+            dim = GREY if stale or k > st['mode'] else WHITE
+            cn = 0 if stale else st['cn'][k]
+            state, color = rx_state(st, k)
+            out += K([label, 32, BARS0 + lvl, 32], fg=dim)
+            out += K(rjust(cn_text(cn), 3) + list(' dB ' if cn else '    '), fg=dim)
+            out += K(state.ljust(4), fg=color) + K(' ')
+        return out[:w]
     if name == 'RXROW':
         k = row - ITEM0
         stale = st['age'][k] >= 3000
@@ -567,8 +582,7 @@ def field_cells(name, w, st, row, sel, edit):
                      list(map(ord, 'Off  ')) + [32, 32], fg=GREY)
         segs = [(SEG_ON if st['sig'][k] > 20 * j else SEG_OFF, WHITE, None) for j in range(5)]
         cns = cn_text(st['cn'][k])
-        flags = st['flags'][k]
-        state = ('Idle', GREY) if k > st['mode'] else ('DC!', RED) if flags & 8 else ('Lock', GREEN) if flags & 1 else ('Seek', AMBER)
+        state = rx_state(st, k)
         return K([ord('ABC'[k]), 32, 32, 32]) + segs + K(rjust(cns, 6)) + K(rjust(f'G{min(99, st["gain"][k])}', 6)) + \
             K([32, 32]) + K(state[0].ljust(5), fg=state[1]) + K([32, 32])
     raise KeyError(name)

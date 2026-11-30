@@ -84,7 +84,8 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
                      F_SCANV = 9, F_RECV = 10, F_RXCNT = 11, F_RXROW = 12, F_GAINV = 13, F_AFCV = 14, F_BRIGHTV = 15,
                      F_CALV = 16, F_EDL = 17, F_EDR = 18, F_MODEV = 19,
                      F_ASPV = 20, F_LOGOV = 21, F_LOGO = 22, F_KLOCKV = 23, F_ASYNCV = 24, F_NFILTV = 25, F_HZ90V = 26,
-                     F_BOOTBLD = 27, F_BOOTVER = 28, F_BOOTRX = 29, F_BOOTSD = 30, F_NATIVEV = 31, F_ROW_L = 32, F_ROW_R = 33;    // gen_osd.py FIELDS
+                     F_BOOTBLD = 27, F_BOOTVER = 28, F_BOOTRX = 29, F_BOOTSD = 30, F_NATIVEV = 31,
+                     F_ROW_L = 32, F_ROW_R = 33, F_RXFOOT = 34;    // gen_osd.py FIELDS
     localparam [4:0] ITEM0 = 5'd6;
     // ---- slow clock ---------------------------------------------------------------
     localparam MS = CLK_HZ / 1000;
@@ -464,9 +465,18 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
                           !tw_chrome && rr1 == sel_row && (!open || page != ROOT);
     wire is_edit = is_sel && !tw_nav && edit && open;
     wire [1:0] nact = {1'b0, fresh[0]} + {1'b0, fresh[1]} + {1'b0, fresh[2]};
-    // per-row C5 (receivers page) and per-slot C5 (live bars)
-    wire [1:0] rk  = rr1 - ITEM0;
-    wire [1:0] bk  = fi < 7'd5 ? 2'd0 : fi < 7'd9 ? 2'd1 : 2'd2;
+    // Footer slots are 16 cells apart; the receivers page uses one row per C5.
+    wire foot = fid == F_RXFOOT;
+    wire [1:0] rk = foot ? fi[5:4] : rr1 - ITEM0;
+    wire [1:0] bk = foot ? rk : fi < 7'd5 ? 2'd0 : fi < 7'd9 ? 2'd1 : 2'd2;
+    wire [6:0] rx_bar = !fresh[bk] ? G_BARS : st_sig[bk] >= 7'd88 ? G_BARS + 7'd4 :
+                         st_sig[bk] >= 7'd63 ? G_BARS + 7'd3 : st_sig[bk] >= 7'd38 ? G_BARS + 7'd2 :
+                         st_sig[bk] >= 7'd13 ? G_BARS + 7'd1 : G_BARS;
+    wire [34:0] rx_state = !fresh[rk] ? {GREY, "Off "} : rk > mode ? {GREY, "Idle"} :
+                          st_flags[rk][3] ? {RED, "DC! "} : st_flags[rk][0] ? {GREEN, "Lock"} : {AMBER, "Seek"};
+    // Both status strings start at a cell whose low two index bits are 3.
+    wire [1:0] state_byte = 2'd2 - fi[1:0];
+    wire [6:0] state_char = rx_state[{state_byte, 3'b000} +: 7];
     // C/N whole dB of C5 rk: magnitude rounded, sign
     wire [11:0] cnr = st_cn[rk];
     wire        cn_neg = cnr < 12'd1000;
@@ -475,12 +485,17 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
     wire [17:0] cn_x = {8'd0, cn_c} + 18'd5;
     wire [17:0] cn_p = (cn_x << 7) + (cn_x << 6) + (cn_x << 3) + (cn_x << 2) + cn_x;    // * 205
     wire [7:0]  cn_db = {1'b0, cn_p[17:11]};
+    wire        cn_known = fresh[rk] && cnr != 12'd0;
     wire [7:0]  gn = st_gain[rk] > 8'd99 ? 8'd99 : st_gain[rk];
     // one decimal converter for the number this cell shows (one cell a clock):
     // the scan step, the recording minutes, C/N or gain; seconds have their own
     wire [7:0]  nv = fid == F_SCANV ? {2'b0, scan_ch} + 8'd1 :
-                     (fid == F_RXROW && fi <= 7'd14) ? cn_db : gn;
+                     (foot || (fid == F_RXROW && fi <= 7'd14)) ? cn_db : gn;
     wire [3:0]  T = tv(nv), O = ov(nv);
+    wire [6:0] cn_hi = cn_known && cn_neg && cn_db >= 8'd10 ? "-" : SP;
+    wire [6:0] cn_mid = !cn_known ? "-" : cn_db >= 8'd10 ? digit(T) :
+                         cn_neg && cn_db != 8'd0 ? "-" : SP;
+    wire [6:0] cn_lo = cn_known ? digit(O) : "-";
     reg  [6:0]  fch; reg fgv, fbv; reg [2:0] ffg; reg [1:0] fbg;
     // the fixed strings: a field picks one and the character (ss, si); one str() lookup for all
     reg  [4:0]  ss; reg [3:0] si; reg su;
@@ -601,37 +616,44 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
                     fch = bk == 2'd0 ? "A" : bk == 2'd1 ? "B" : "C"; fgv = 1'b1; ffg = fresh[bk] && bk <= mode ? WHITE : GREY;
                 end else if (fi == 7'd3 || fi == 7'd7 || fi == 7'd11) begin
                     fgv = 1'b1; ffg = fresh[bk] && bk <= mode ? WHITE : GREY;
-                    fch = !fresh[bk] ? G_BARS : st_sig[bk] >= 7'd88 ? G_BARS + 7'd4 : st_sig[bk] >= 7'd63 ? G_BARS + 7'd3 :
-                          st_sig[bk] >= 7'd38 ? G_BARS + 7'd2 : st_sig[bk] >= 7'd13 ? G_BARS + 7'd1 : G_BARS;
+                    fch = rx_bar;
                 end else fch = SP;
+            end
+            F_RXFOOT: begin
+                fgv = 1'b1; ffg = fresh[rk] && rk <= mode ? WHITE : GREY;
+                case (fi[3:0])
+                    4'd0: fch = rk == 2'd0 ? "A" : rk == 2'd1 ? "B" : "C";
+                    4'd2: fch = rx_bar;
+                    4'd4: fch = cn_hi;
+                    4'd5: fch = cn_mid;
+                    4'd6: fch = cn_lo;
+                    4'd8: fch = cn_known ? "d" : SP;
+                    4'd9: fch = cn_known ? "B" : SP;
+                    4'd11, 4'd12, 4'd13, 4'd14: begin fch = state_char; ffg = rx_state[34:32]; end
+                    default: fch = SP;
+                endcase
             end
             F_RXROW: begin
                 fch = SP;
-                if (!fresh[rk]) begin
+                if (fi >= 7'd23 && fi <= 7'd26) begin
+                    fgv = 1'b1; ffg = rx_state[34:32]; fch = state_char;
+                end else if (!fresh[rk]) begin
                     fgv = 1'b1; ffg = GREY;
                     if (fi == 7'd0) fch = rk == 2'd0 ? "A" : rk == 2'd1 ? "B" : "C";
                     else if (fi >= 7'd4 && fi <= 7'd8) fch = G_SEGOFF;
                     else if (fi == 7'd13 || fi == 7'd14 || fi == 7'd19 || fi == 7'd20) fch = "-";
-                    else if (fi >= 7'd23 && fi <= 7'd25) begin ss = 5'd15; si = fi[3:0] - 4'd2; su = 1'b1; end
                 end else begin
                     if (fi == 7'd0) fch = rk == 2'd0 ? "A" : rk == 2'd1 ? "B" : "C";
                     else if (fi >= 7'd4 && fi <= 7'd8) begin
                         fch = {1'b0, st_sig[rk]} > ({1'b0, fi} - 8'd4) * 8'd20 ? G_SEGON : G_SEGOFF; fgv = 1'b1; ffg = WHITE;
-                    end else if (fi == 7'd12) fch = (cnr != 12'd0 && cn_neg && cn_db >= 8'd10) ? "-" : SP;
-                    else if (fi == 7'd13) fch = cnr == 12'd0 ? "-" : cn_db >= 8'd10 ? digit(T) : (cn_neg && cn_db != 8'd0) ? "-" : SP;
-                    else if (fi == 7'd14) fch = cnr == 12'd0 ? "-" : digit(O);
+                    end else if (fi == 7'd12) fch = cn_hi;
+                    else if (fi == 7'd13) fch = cn_mid;
+                    else if (fi == 7'd14) fch = cn_lo;
                     else if (fi >= 7'd18 && fi <= 7'd20 && native_applied[rk])
                         fch = fi == 7'd18 ? "N" : fi == 7'd19 ? "A" : "T";
                     else if (fi == 7'd18) fch = gn >= 8'd10 ? "G" : SP;
                     else if (fi == 7'd19) fch = gn >= 8'd10 ? digit(T) : "G";
                     else if (fi == 7'd20) fch = digit(O);
-                    else if (fi >= 7'd23 && fi <= 7'd26) begin
-                        fgv = 1'b1;
-                        if (rk > mode) begin ffg = GREY; fch = fi == 7'd23 ? "I" : fi == 7'd24 ? "d" : fi == 7'd25 ? "l" : "e"; end
-                        else if (st_flags[rk][3]) begin ffg = RED; fch = fi == 7'd23 ? "D" : fi == 7'd24 ? "C" : fi == 7'd25 ? "!" : SP; end
-                        else if (st_flags[rk][0]) begin ffg = GREEN; fch = fi == 7'd23 ? "L" : fi == 7'd24 ? "o" : fi == 7'd25 ? "c" : "k"; end
-                        else begin ffg = AMBER; fch = fi == 7'd23 ? "S" : fi == 7'd24 ? "e" : fi == 7'd25 ? "e" : "k"; end
-                    end
                 end
             end
             default: fch = SP;

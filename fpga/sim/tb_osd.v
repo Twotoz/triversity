@@ -135,6 +135,9 @@ module tb_osd;
         press(5'b10010); shot;                                       // 9 closed: live view
         press(5'b00001); shot;                                       // 10 next channel (pill lit)
         locked = 0; repeat (20000) @(posedge clk); shot;             // 11 no signal
+        mark(2'd1, {4'd3, 12'd884}); mark(2'd1, {4'd4, 12'd16});      // B: -12 dB C/N, seeking
+        mark(2'd2, {4'd4, 12'd8});                                    // C: DC fault, no C/N yet
+        press(5'd2); shot;                                           // 15 menu footer with live receiver changes
         $display("shots %0d", nshot);
         $finish;
     end

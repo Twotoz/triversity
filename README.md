@@ -64,15 +64,32 @@ Diversity / Triversity, the Rescue PLL, colour NTSC / PAL, Noise filter, Keep
 lock, Adaptive sync). The LCD and HDMI share the Tang's pins, so flash the one
 for your screen:
 
-| build | file | output | picture | OSD | DVR | `fpga/build.sh` |
-|---|---|---|---|---|:---:|---|
-| **LCD** | `triversity_lcd.fs` | 800x480 RGB LCD | fixed panel timing from an SDRAM field buffer, ~3 ms behind the camera | full menu | ❌ | `NODVR=1 LCDBUF=1` |
-| **LCD-DVR** | `triversity_lcd_dvr.fs` | 800x480 RGB LCD | locked to the camera, line by line; Diversity (A + B) | compact | ✅ | `TRIDVR=1 NOC=1` |
-| **HDMI** | `triversity_hdmi.fs` | HDMI 720x480p60 / 720x576p50 | locked to the camera, line by line | full menu | ❌ | `HDMI=1 NODVR=1` |
-| **HDMI-DVR** | `triversity_hdmi_dvr.fs` | HDMI 720x480p60 / 720x576p50 | locked to the camera, line by line; Diversity (A + B) | compact | ✅ | `TRIDVR=1 HDMI=1 NOC=1` |
-| **HDMI90** | `triversity_hdmi90.fs` | HDMI 720x480 @ 89.9 Hz / 720x576 @ 90 Hz | field buffer, up to a field + a frame late; Diversity (A + B) | full menu | ❌ | `HDMI90=1 NOC=1` |
-| **LCD-DEBUG** | `triversity_lcd_debug.fs` | 800x480 RGB LCD | locked to the camera, line by line, plus the live status on the Tang's USB serial | full menu | ❌ | `NODVR=1 DEBUG=1` |
-| **HDMI-DEBUG** | `triversity_hdmi_debug.fs` | as HDMI | as HDMI, plus the live status | full menu | ❌ | `HDMI=1 NODVR=1 DEBUG=1` |
+| | LCD | LCD-DVR | HDMI | HDMI-DVR | HDMI90 | LCD-DEBUG | HDMI-DEBUG |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| 800x480 RGB LCD | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ |
+| HDMI (480p60 / 576p50) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ |
+| HDMI at 90 Hz | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| Triversity (3 C5s fused) | ✅ | ❌ | ✅ | ❌ | ❌ | ✅ | ✅ |
+| Diversity (2 C5s fused) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Colour NTSC / PAL, Rescue PLL | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Full menu | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ |
+| DVR (JPEG to the TF card) | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Buffered picture (steady panel timing) | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| Live status on the Tang's USB | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
+| In the automatic releases | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ |
+
+| build | file | `fpga/build.sh` |
+|---|---|---|
+| LCD | `triversity_lcd.fs` | `NODVR=1 LCDBUF=1` |
+| LCD-DVR | `triversity_lcd_dvr.fs` | `TRIDVR=1 NOC=1` |
+| HDMI | `triversity_hdmi.fs` | `HDMI=1 NODVR=1` |
+| HDMI-DVR | `triversity_hdmi_dvr.fs` | `TRIDVR=1 HDMI=1 NOC=1` |
+| HDMI90 | `triversity_hdmi90.fs` | `HDMI90=1 NOC=1` |
+| LCD-DEBUG | `triversity_lcd_debug.fs` | `NODVR=1 DEBUG=1` |
+| HDMI-DEBUG | `triversity_hdmi_debug.fs` | `HDMI=1 NODVR=1 DEBUG=1` |
+
+The buffered LCD is ~3 ms behind the camera; HDMI90 up to a field and a frame.
+The others are locked to the camera line by line.
 
 DVR: the HQ DVR, a colour JPEG of every field to the TF card. The full menu
 does not fit next to it, so the DVR builds have the compact OSD (`hq_ui.v`,

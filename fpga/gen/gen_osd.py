@@ -67,7 +67,7 @@ S0, S1 = 6, 19             # fixed navigation column
 P0, P1 = 21, 55            # panel columns (inclusive)
 SHELL_RIGHT = 57
 TOP, BOT = 3, 14           # panel rows (inclusive)
-CHROME_ROWS = (1, 16)
+CHROME_ROWS = (TOP - 1, BOT + 1)   # one glyph row per strip, with centered baselines
 PANE_TOP = 4
 ITEM0 = 6
 FOLDERS = ('Channel', 'Receivers', 'Signal', 'Record', 'Display', 'System', 'Exit')
@@ -307,14 +307,22 @@ def menu_chrome():
         p.t[r] = [0] * COLS
     for r, c, glyph in surface_corners(P0, P1):
         p.put(r, c, [glyph], fg=DARKFG, bg=BG_DARK)
-    logo_start = S0 + 2
+    strip_width = SHELL_RIGHT - S0 + 1
+    logo_start = S0 + (strip_width - LOGO_N) // 2
     for i in range(LOGO_N):
-        p.put(top + 1, logo_start + i, [LOGO0 + i], fg=ACCENT if i < LOGO_BLUE else WHITE, bg=BG_DARK)
-    p.field(top + 1, 38, 'LIVECH', 9, bg=BG_DARK)
-    p.field(top + 1, 48, 'VSTD', 8, fg=GREY, bg=BG_DARK)
-    p.put(bottom - 1, S0 + 2, [ARR_U, ARR_D] + list(' Move / adjust'), fg=GREY, bg=BG_DARK)
-    p.put(bottom - 1, 27, list('Select / hold ') + [ARR_D], fg=WHITE, bg=BG_DARK)
-    p.put(bottom - 1, 45, list('Hold ') + [ARR_U] + list(' Back'), fg=GREY, bg=BG_DARK)
+        p.put(top, logo_start + i, [LOGO0 + i], fg=ACCENT if i < LOGO_BLUE else WHITE, bg=BG_DARK)
+    p.field(top, S0 + 6, 'LIVECH', 9, bg=BG_DARK)
+    p.field(top, SHELL_RIGHT - 14, 'VSTD', 8, fg=GREY, bg=BG_DARK)
+
+    controls = [([ARR_U, ARR_D] + list(' Move / adjust'), GREY),
+                (list('Select / hold ') + [ARR_D], WHITE),
+                (list('Hold ') + [ARR_U] + list(' Back'), GREY)]
+    gap = 3
+    controls_width = sum(len(label) for label, _ in controls) + gap * (len(controls) - 1)
+    col = S0 + (strip_width - controls_width) // 2
+    for label, fg in controls:
+        p.put(bottom, col, label, fg=fg, bg=BG_DARK)
+        col += len(label) + gap
 
     return p
 

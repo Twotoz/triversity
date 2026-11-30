@@ -70,7 +70,7 @@ for your screen:
 | **LCD-DVR** | `triversity_lcd_dvr.fs` | 800x480 RGB LCD | locked to the camera, line by line; Diversity (A + B) | compact | ✅ | `TRIDVR=1 NOC=1` |
 | **HDMI** | `triversity_hdmi.fs` | HDMI 720x480p60 / 720x576p50 | locked to the camera, line by line | full menu | ❌ | `HDMI=1 NODVR=1` |
 | **HDMI-DVR** | `triversity_hdmi_dvr.fs` | HDMI 720x480p60 / 720x576p50 | locked to the camera, line by line; Diversity (A + B) | compact | ✅ | `TRIDVR=1 HDMI=1 NOC=1` |
-| **HDMI90** | `triversity_hdmi90.fs` | HDMI 720x480 @ 89.9 Hz / 720x576 @ 90 Hz | field buffer, up to a field + a frame late | full menu | ❌ | `HDMI90=1` |
+| **HDMI90** | `triversity_hdmi90.fs` | HDMI 720x480 @ 89.9 Hz / 720x576 @ 90 Hz | field buffer, up to a field + a frame late; Diversity (A + B) | full menu | ❌ | `HDMI90=1 NOC=1` |
 | **LCD-DEBUG** | `triversity_lcd_debug.fs` | 800x480 RGB LCD | locked to the camera, line by line, plus the live status on the Tang's USB serial | full menu | ❌ | `NODVR=1 DEBUG=1` |
 | **HDMI-DEBUG** | `triversity_hdmi_debug.fs` | as HDMI | as HDMI, plus the live status | full menu | ❌ | `HDMI=1 NODVR=1 DEBUG=1` |
 
@@ -80,8 +80,9 @@ does not fit next to it, so the DVR builds have the compact OSD (`hq_ui.v`,
 off, SELECT held Diversity -> Single; Keep lock, Adaptive sync
 and Noise filter on, Direct Gain and AFC as the C5s keep them. Aspect (4:3 / 16:9 / Stretch / Auto) on the LCD builds; on HDMI the screen
 scales. The LCD buffer and the DVR both use the SDRAM, so LCD-DVR is not
-buffered. The DVR builds fuse two C5s (A + B): the combiner's carrier tracking
-for a third does not fit next to the DVR. LCD-DEBUG drives the LCD line by
+buffered. The DVR builds and HDMI90 fuse two C5s (A + B): the combiner's
+carrier tracking for a third does not fit next to the DVR or the 90 Hz field
+buffer. LCD-DEBUG drives the LCD line by
 line: the buffered LCD and the log do not fit together.
 
 The live picture has an overscan (18 of 800 columns off the left, 8 off the

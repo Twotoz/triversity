@@ -151,6 +151,11 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
     // (a C5 still starting at the end of the start-up screen used to cost the
     // setting until the next power-up, and the lowered setting was stored)
     reg  [1:0] mode_r;
+`ifdef TRI_NO_C
+    localparam [1:0] MODE_MAX = 2'd1;                // two C5s (NOC builds): Single / Diversity
+`else
+    localparam [1:0] MODE_MAX = 2'd2;
+`endif
     assign mode = mode_r == 2'd2 && !c5ok[2] ? (c5ok[1] ? 2'd1 : 2'd0) :
                   mode_r == 2'd1 && !c5ok[1] ? 2'd0 : mode_r;
     // ---- Tang S2: debounced SELECT (short) / SELECT long (0.6 s) ----------------------
@@ -208,7 +213,7 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
     always @(posedge clk) begin
         if (rst) begin
             // Signal defaults (board 2026-11-26): Keep lock, Adaptive sync, Noise filter on
-            open <= 1'b0; edit <= 1'b0; page <= 3'd1; klock <= 1'b1; async_on <= 1'b1; nfilt <= 1'b1; cursor <= 3'd0; bright <= 3'd7; hz90_r <= 2'd0; aspect <= 2'd3; logo <= 1'b1; dvr <= 1'b0; lg <= 1'b0; mode_r <= 2'd2; channel <= 6'd8;
+            open <= 1'b0; edit <= 1'b0; page <= 3'd1; klock <= 1'b1; async_on <= 1'b1; nfilt <= 1'b1; cursor <= 3'd0; bright <= 3'd7; hz90_r <= 2'd0; aspect <= 2'd3; logo <= 1'b1; dvr <= 1'b0; lg <= 1'b0; mode_r <= MODE_MAX; channel <= 6'd8;
             link_on <= 1'b0; g_set <= 1'b0; a_set <= 1'b0; s_set <= 1'b0; g_loaded <= 1'b0; menu_prev <= {2'd2, 2'd3, 4'b1111, H90 ? 3'd0 : 3'd7}; direct_model <= 2'd0; native_requested <= 1'b0; owner_set <= 1'b0; afc <= 1'b1; f_seq <= 8'd0;
             scanning <= 1'b0; toast_ms <= 11'd0; cal_ms <= 12'd0; sec_ms <= 10'd0; rm_t <= 4'd0; rm_o <= 4'd0; rs_t <= 3'd0; rs_o <= 4'd0;
             boot <= 1'b1; boot_ms <= 12'd0; bskip <= 1'b0;
@@ -247,7 +252,7 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
             if (mk_ev && mk_pl_a[15:12] == 4'd7 && !s_set) begin
                 if (mk_pl_a[11]) begin
                     klock <= mk_pl_a[0]; async_on <= mk_pl_a[1]; nfilt <= mk_pl_a[2]; logo <= mk_pl_a[3];
-                    aspect <= mk_pl_a[5:4]; mode_r <= mk_pl_a[7:6] == 2'd3 ? 2'd2 : mk_pl_a[7:6];
+                    aspect <= mk_pl_a[5:4]; mode_r <= mk_pl_a[7:6] > MODE_MAX ? MODE_MAX : mk_pl_a[7:6];
                     if (H90) hz90_r <= {1'b0, mk_pl_a[8]}; else bright <= mk_pl_a[10:8];
                 end
                 s_set <= 1'b1;
@@ -281,8 +286,8 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
                     if (sel) edit <= 1'b0;
                     else if (page == 3'd1 && cursor == 3'd0) channel <= up ? ch_next : dn ? ch_prev : channel;
                     else if (page == 3'd1) begin
-                        if (up) mode_r <= mode_r == 2'd2 ? 2'd0 : mode_r + 2'd1;
-                        if (dn) mode_r <= mode_r == 2'd0 ? 2'd2 : mode_r - 2'd1;
+                        if (up) mode_r <= mode_r >= MODE_MAX ? 2'd0 : mode_r + 2'd1;
+                        if (dn) mode_r <= mode_r == 2'd0 ? MODE_MAX : mode_r - 2'd1;
                     end
                     else if (cursor == 3'd0) begin
                         if (up) direct_model <= direct_model == 2'd2 ? 2'd0 : direct_model + 2'd1;   // Level, Ultra, RSSI

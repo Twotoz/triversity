@@ -59,34 +59,25 @@ releases into the flasher.
 
 ### Bitstreams
 
-The standard builds. All have the same receiver (three C5s fused: Single /
-Diversity / Triversity, the Rescue PLL, colour NTSC / PAL, Noise filter, Keep
-lock, Adaptive sync). The LCD and HDMI share the Tang's pins, so flash the one
-for your screen:
+The LCD and HDMI share the Tang's pins, so choose the build for your screen.
 
-| | LCD | LCD-DVR | HDMI | HDMI-DVR | HDMI90 | LCD-DEBUG | HDMI-DEBUG |
-|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| 800x480 RGB LCD | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ |
-| HDMI (480p60 / 576p50) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ |
-| HDMI at 90 Hz | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
-| Triversity (3 C5s fused) | ✅ | ❌ | ✅ | ❌ | ❌ | ✅ | ✅ |
-| Diversity (2 C5s fused) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Colour NTSC / PAL, Rescue PLL | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Full menu | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ |
-| DVR (JPEG to the TF card) | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| Buffered picture (steady panel timing) | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
-| Live status on the Tang's USB | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
-| In the automatic releases | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ |
+![FPGA build comparison. LCD-TRIDVR combines three C5s, HQ DVR and the compact OSD on LCD. LCD-DVR and HDMI-DVR combine two C5s. The other builds combine three C5s.](docs/fpga-bitstreams.svg)
+
+<details>
+<summary>Bitstream filenames and build commands</summary>
 
 | build | file | `fpga/build.sh` |
 |---|---|---|
 | LCD | `triversity_lcd.fs` | `NODVR=1 LCDBUF=1` |
 | LCD-DVR | `triversity_lcd_dvr.fs` | `TRIDVR=1 NOC=1` |
+| LCD-TRIDVR (test build) | `triversity_lcd_tridvr.fs` in CI, `triversity_dvr.fs` locally | `TRIDVR=1` |
 | HDMI | `triversity_hdmi.fs` | `HDMI=1 NODVR=1` |
 | HDMI-DVR | `triversity_hdmi_dvr.fs` | `TRIDVR=1 HDMI=1 NOC=1` |
 | HDMI90 | `triversity_hdmi90.fs` | `HDMI90=1 NOC=1` |
 | LCD-DEBUG | `triversity_lcd_debug.fs` | `NODVR=1 DEBUG=1` |
 | HDMI-DEBUG | `triversity_hdmi_debug.fs` | `HDMI=1 NODVR=1 DEBUG=1` |
+
+</details>
 
 The buffered LCD is ~3 ms behind the camera; HDMI90 up to a field and a frame.
 The others are locked to the camera line by line.
@@ -94,22 +85,21 @@ The others are locked to the camera line by line.
 DVR: the HQ DVR, a colour JPEG of every field to the TF card. The full menu
 does not fit next to it, so the DVR builds have the compact OSD (`hq_ui.v`,
 7-segment glyphs, the live view only): UP / DOWN channel, SELECT record on /
-off, SELECT held Diversity -> Single; Keep lock, Adaptive sync
-and Noise filter on, Direct Gain and AFC as the C5s keep them. Aspect (4:3 / 16:9 / Stretch / Auto) on the LCD builds; on HDMI the screen
-scales. The LCD buffer and the DVR both use the SDRAM, so LCD-DVR is not
-buffered. The DVR builds and HDMI90 fuse two C5s (A + B): the combiner's
-carrier tracking for a third does not fit next to the DVR or the 90 Hz field
-buffer. LCD-DEBUG drives the LCD line by
-line: the buffered LCD and the log do not fit together.
+off. Hold SELECT to cycle Diversity and Single, or Triversity, Diversity
+and Single on LCD-TRIDVR. Keep lock, Adaptive sync and Noise filter are on,
+with Direct Gain and AFC as the C5s keep them. The compact LCD OSD picks
+4:3 or 16:9 automatically. LCD-DVR and LCD-TRIDVR drive the panel line by
+line while the DVR uses SDRAM. LCD-DEBUG also drives the LCD line by line.
 
 The live picture has an overscan (18 of 800 columns off the left, 8 off the
 right): cameras start the picture up to ~1.1 us after the standard, a black
 bar at the edge otherwise. The DVR keeps the full line. The buffered LCD holds
 the camera's pace with a frequency lock: the panel moves the whole picture a
 line whenever the frame length steps, so the frame length moves one clock a
-field and every frame keeps 525 / 625 lines. Pull-request CI builds all seven variants. Automatic releases carry
-the six variants other than HDMI90. To include HDMI90, manually run the Release
-workflow with `include_hdmi90` enabled.
+field and every frame keeps 525 / 625 lines. LCD-TRIDVR is available as the
+`fpga-lcd-tridvr` artifact when its pull-request or manual FPGA build passes.
+Automatic releases carry six variants. To include HDMI90, manually run the
+Release workflow with `include_hdmi90` enabled.
 
 The HQ DVR buffers the fields in the Tang's built-in 8 MB SDRAM (block order,
 up to four fields), so recording never takes block RAM or time from the

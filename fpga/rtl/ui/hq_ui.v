@@ -101,10 +101,15 @@ module hq_ui #(parameter CLK_HZ = 33750000) (
     reg [9:0]  sec_ms; reg [3:0] m1, m0, s1, s0;   // recording time, decimal digits
     wire       ev = btn_ev | s2_ev;
     wire [3:0] b  = btn_ev ? btn : s2_btn;
+`ifdef TRI_TRIDVR
+`ifndef TRI_NO_C
+`define HQ_THREE        // three C5s: Triversity -> Diversity -> Single (NOC builds: Diversity <-> Single)
+`endif
+`endif
     wire       up = b[0], sel = b[1] && !b[3], dn = b[2], hold = b[1] && b[3];
     always @(posedge clk) begin
         if (rst) begin
-`ifdef TRI_TRIDVR
+`ifdef HQ_THREE
             dvr <= 1'b0; mode <= 2'd2;
 `else
             dvr <= 1'b0; mode <= 2'd1;
@@ -132,7 +137,7 @@ module hq_ui #(parameter CLK_HZ = 33750000) (
                 begin channel <= mk_pl_a[5:0]; link_on <= 1'b1; end
             if (ev) begin
                 link_on <= 1'b1;
-`ifdef TRI_TRIDVR
+`ifdef HQ_THREE
                 if (hold) mode <= mode == 2'd0 ? 2'd2 : mode - 2'd1;     // Triversity, Diversity, Single
 `else
                 if (hold) mode <= mode == 2'd0 ? 2'd1 : 2'd0;

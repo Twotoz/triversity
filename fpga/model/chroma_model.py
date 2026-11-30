@@ -243,7 +243,7 @@ def sat(x, bits):
     return max(lo, min(hi, x))
 
 
-def hw_decode(codes, hc, pal):
+def hw_decode(codes, hc, pal, line_sync=None):
     """Per clock: Y8u (8-code-sum units, offset like vid_sync's y), Ug, Vg (gray
     units, V sign-corrected), kill; arrays over all clocks."""
     N = len(codes)
@@ -254,6 +254,8 @@ def hw_decode(codes, hc, pal):
     A = 0; G = 0; sw = 1; kill = True
     BI = BQ = 0
     xq = yq = 0; amp = 0; theta_at = -1; theta = 0; xp = yp = 0; theta_avg = 0
+    valid_burst = valid_previous = previous_pal = False
+    good_bursts = held_lines = step_votes = step_angle = 0
     # streaming filter state
     hist_pu = [0] * 24; hist_pv = [0] * 24; hist_u1 = [0] * 24; hist_v1 = [0] * 24
     u1 = v1 = u2 = v2 = 0
@@ -274,6 +276,7 @@ def hw_decode(codes, hc, pal):
         ck = int(c[k])
         pu, pv = ck * s, ck * co
         h = int(hc[k])
+        threshold = KILL_P if p else KILL_N
         # burst
         if h == 0:
             BI = BQ = 0
@@ -286,22 +289,44 @@ def hw_decode(codes, hc, pal):
             theta = m2.cordic_angle(xq, yq, ATAN); theta_at = k + CORDIC_LAT
             # PAL: the mean of this burst and the one before points along -U
             theta_avg = m2.cordic_angle(asr(xq + xp, 1), asr(yq + yp, 1), ATAN)
-            xp, yp = xq, yq
+            burst_ok = amp >= threshold and (line_sync is None or line_sync[min(k + 1, N - 1)])
+            valid_burst = burst_ok and (not p or (valid_previous and previous_pal == p))
+            if burst_ok:
+                xp, yp = xq, yq
+            valid_previous, previous_pal = burst_ok, p
         corr = 0
         if h == be + EV and theta_at <= k:
-            t = theta - 65536 if theta >= 32768 else theta
-            if p:                  # PLL on the two-burst mean; V switch: this burst against it
-                ta = theta_avg - 65536 if theta_avg >= 32768 else theta_avg
-                d = (theta - theta_avg) & 0xFFFF
-                sw = 1 if 0 < d < 32768 else -1
-                err = ta
+            angle = theta_avg if p else theta
+            err = ((angle + 32768) & 0xFFFF) - 32768
+            far_phase = abs(err) > 8192
+            step_delta = ((theta - step_angle + 32768) & 0xFFFF) - 32768
+            same_step = abs(step_delta) <= 4096
+            accept_step = step_votes == 2 and same_step
+            reject_phase = not p and good_bursts >= 4 and valid_burst and far_phase and not accept_step
+            if not p and valid_burst and not far_phase:
+                good_bursts = min(7, good_bursts + 1)
+                held_lines = step_votes = 0
+            elif not p and good_bursts >= 4 and (reject_phase or not valid_burst):
+                if held_lines == 7:
+                    good_bursts = 0
+                else:
+                    held_lines += 1
+                if reject_phase:
+                    step_angle = theta
+                    step_votes = step_votes + 1 if step_votes and same_step else 1
+                else:
+                    step_votes = 0
             else:
-                sw, err = 1, t
-            corr = -(err << 14)
-            fadj = sat(fadj - err, 21)
-            A = A + asr(amp - A, 3)
-            kill = A < (KILL_P if p else KILL_N)
-            G = 0 if kill else (K_P if p else K_N) // A
+                good_bursts = held_lines = step_votes = 0
+            if not reject_phase:
+                if valid_burst:
+                    d = (theta - theta_avg) & 0xFFFF
+                    sw = -1 if p and not 0 < d < 32768 else 1
+                    corr = -(err << 14)
+                    fadj = sat(fadj - err, 21)
+                A += asr((amp if valid_burst else 0) - A, 3)
+                kill = not valid_burst or A < threshold
+                G = 0 if kill else (K_P if p else K_N) // A
         # chroma filters (boxcar n, twice)
         hist_pu = [pu] + hist_pu[:23]; hist_pv = [pv] + hist_pv[:23]
         u1 = u1 + pu - hist_pu[n]; v1 = v1 + pv - hist_pv[n]
@@ -347,7 +372,7 @@ def hw_image(codes, hc, pal, ls, std):
     (levels measured from Y8u per line; PAL U/V averaged with the line before)."""
     Y8u, Ug, Vg = hw_decode(codes, hc, pal)
     p = std == 'PAL'
-    hstart, act = (420, 2080) if p else (376, 2104)
+    hstart, act = (467, 2012) if p else (423, 2036)     # vid_sync HSTART_V / ACT_V (+12: from the true edge)
     lines = {}
     prev = None
     for i in range(len(ls) - 1):

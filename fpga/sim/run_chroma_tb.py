@@ -14,8 +14,19 @@ import chroma_model as C  # noqa: E402
 LAT = 6
 
 
+def check_burst_recovery():
+    with tempfile.TemporaryDirectory() as tmp:
+        exe = str(Path(tmp) / 'tb')
+        subprocess.run(['iverilog', '-g2012', *rtl_.inc(), '-s', 'tb_chroma_burst', '-o', exe,
+                        str(HERE / 'tb_chroma_burst.v'), *rtl_.src('chroma.v')], check=True)
+        for ppm in (100, -100):
+            subprocess.run(['vvp', '-n', exe, f'+ppm={ppm}'], check=True)
+
+
 def main():
     std = sys.argv[1] if len(sys.argv) > 1 else 'NTSC'
+    if std == 'NTSC':
+        check_burst_recovery()
     cache = HERE.parent / 'build' / f'colour_codes_{std}_20.npz'
     if not cache.exists():
         subprocess.run([sys.executable, str(HERE.parent / 'model' / 'chroma_model.py'), std, '20'], check=True)

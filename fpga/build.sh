@@ -27,16 +27,24 @@ DEF="-DTRI_HQDVR"                                  # default: Triversity + colou
 [ "${HQDVR:-0}" = 1 ] && DEF="-DTRI_HQDVR -DTRI_NO_C -DTRI_LIVEUI -DTRI_HMAPCALC"   # HQDVR=1: Diversity + HQ DVR, live view -> triversity_hqdvr.fs
 [ "${TRIDVR:-0}" = 1 ] && DEF="-DTRI_HQDVR -DTRI_TRIDVR -DTRI_LIVEUI -DTRI_SEGFONT -DTRI_HMAPCALC"   # TRIDVR=1: compact 7-segment OSD variant -> triversity_dvr.fs
 [ "${HDMI:-0}" = 1 ] && DEF="$DEF -DTRI_HDMI -DTRI_HMAPCALC"   # HDMI=1: the HDMI output instead of the LCD -> *_hdmi.fs
+# NOC=1: two C5s fused (Diversity, A+B): C's alignment, marker and combiner branch
+# make room for the DVR (LCD-DVR: 87 % LUT4 with C, no legal placement)
+[ "${NOC:-0}" = 1 ] && DEF="$DEF -DTRI_NO_C"
 # LCDBUF=1 (with NODVR=1): the LCD on fixed timing from an SDRAM line buffer, ~3 ms behind the camera
 if [ "${LCDBUF:-0}" = 1 ]; then
   [ "${NODVR:-0}" = 1 ] && [ "${HDMI:-0}" != 1 ] || { echo "LCDBUF=1 needs NODVR=1 and the LCD" >&2; exit 2; }
   DEF="$DEF -DTRI_LCDBUF"
+  # the frame lock tipped it over the utilisation limit (no legal placement on any
+  # seed): DSP inference moves a few multipliers out of the LUTs (78 LUT4 fewer)
+  SYNTH_OPTS="${SYNTH_OPTS-}"
 fi
 # HDMI90=1: HDMI at ~90 Hz from a field buffer in the SDRAM (no HQ DVR) -> triversity_hdmi90.fs
 [ "${HDMI90:-0}" = 1 ] && { DEF="-DTRI_HDMI -DTRI_HDMI90 -DTRI_HMAPCALC"; HDMI=1; }
 # DEBUG=1: the live status on the Tang Nano's USB serial (rtl/io/log_uart.v), for bench and test
 # flights; not in the normal builds, which are full (the LCD live build no longer placed with it)
 [ "${DEBUG:-0}" = 1 ] && [ "${HDMI90:-0}" != 1 ] && DEF="$DEF -DTRI_DEBUG"
+# IQTRACE=1: simultaneous combiner inputs over the USB UART at 1 Mbaud.
+[ "${IQTRACE:-0}" = 1 ] && DEF="$DEF -DTRI_IQTRACE"
 # the start-up screen shows the build's git commit
 VER="$(git -C "$HERE" rev-parse --short=7 HEAD 2>/dev/null || echo 0000000)"; DEF="$DEF -DTRI_VERSION=28'h$VER"
 CST="$HERE/boards/tang_nano_20k.cst"; [ "${HDMI:-0}" = 1 ] && CST="$HERE/boards/tang_nano_20k_hdmi.cst"

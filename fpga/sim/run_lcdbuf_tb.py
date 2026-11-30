@@ -4,8 +4,8 @@
 field, 240 shown, 800 pixels a line). Every source line carries {field, row} in
 its pixels. The lock drops once and comes back.
 Checked:
-  - the panel: every line HHALF (1072) clocks, every frame 480 rows of 800 pixels,
-    frame lengths within VFRAME +- 4: whatever the source does;
+  - the panel: 525 scanlines and 480 rows of 800 pixels starting at line 23.
+    Timing corrections affect only the blank scanlines after the active area;
   - every frame (outside the lock loss): each LCD row shows the source row it
     belongs to, all rows from one field, never an older field than before;
   - settled (from the first frame 2 .. 5 ms behind the camera, after the start and
@@ -62,13 +62,13 @@ module tb;
         end
     end
     // ---- DUT ----
-    wire fb_frame, fb_fetch; wire [8:0] fb_line; wire [10:0] ra; wire [15:0] rd;
+    wire fb_frame, fb_fetch, fb_done; wire [8:0] fb_line; wire [10:0] ra; wire [15:0] rd;
     wire signed [7:0] sh_h, sh_r; wire signed [5:0] sh_v;
     wire sdclk, sdcke, sdcs, sdras, sdcas, sdwe; wire [10:0] sda; wire [1:0] sdba; wire [3:0] sddqm; wire [31:0] sddq;
     fbuf #(.WPL(400), .RACE_N(24), .RACE_P(24), .SMOOTH(0)) u_fb (.clk(aclk), .rst(rst), .wr_en(wr_en), .wr_addr(wr_addr),
                .wr_data(wr_data), .line_tog(line_tog), .line_info(line_info), .line_skip(line_skip), .locked(locked),
                .field_tog(field_tog), .pal(1'b0), .mode_p(2'd1), .sh_h(sh_h), .sh_r(sh_r), .sh_v(sh_v),
-               .frame_tog_p(fb_frame), .fetch_tog_p(fb_fetch), .fetch_line_p(fb_line),
+               .frame_tog_p(fb_frame), .fetch_tog_p(fb_fetch), .fetch_line_p(fb_line), .fetch_done(fb_done),
                .rclk(pclk), .raddr(ra), .rdata(rd),
                .O_sdram_clk(sdclk), .O_sdram_cke(sdcke), .O_sdram_cs_n(sdcs), .O_sdram_ras_n(sdras), .O_sdram_cas_n(sdcas),
                .O_sdram_wen_n(sdwe), .O_sdram_addr(sda), .O_sdram_ba(sdba), .O_sdram_dqm(sddqm), .IO_sdram_dq(sddq));
@@ -79,7 +79,7 @@ module tb;
                    .hmode(2'd0), .boot(1'b0), .lb_addr(ra), .lb_data(rd), .osd_addr(oa), .osd_cell(12'd0),
                    .lcd_de(de), .lcd_hs(hs), .lcd_vs(vs), .lcd_r(r5), .lcd_g(g6), .lcd_b(b5), .px_r(pr), .px_g(pg), .px_b(pb),
                    .hz90(2'd1), .sh_h(sh_h), .sh_r(sh_r), .sh_v(sh_v),
-                   .frame_tog(fb_frame), .fetch_tog(fb_fetch), .fetch_line(fb_line));
+                 .frame_tog(fb_frame), .fetch_tog(fb_fetch), .fetch_line(fb_line), .fetch_done_a(fb_done));
     // ---- capture: HS periods, frames, and per row the code in the middle of the line ----
     integer cyc = 0, last_hs = 0, nfr = 0, row = 0, npx = 0, lines = 0;
     reg vs_p = 1, de_p = 0, hs_p = 1;
@@ -96,6 +96,8 @@ module tb;
             nfr = nfr + 1; row = 0; lines = 0;
             if (nfr > __FRAMES__) begin $display("sdram_errors %0d", u_ram.errors); $fclose(fs); $finish; end
         end
+        if (!de_p && de && row == 0 && nfr != 0)
+            $fwrite(fs, "A %0d\n", lines);
         if (de) begin npx = npx + 1; if (npx == 400) mid = u_lcd.lb_data; end
         if (de_p && !de) begin
             $fwrite(fs, "R %0d %0d %0d %04x\n", $time, row, npx, mid);
@@ -141,8 +143,14 @@ def main():
         ok = False; print('FAIL', m)
     if 'sdram_errors 0' not in r.stdout: fail('SDRAM timing: ' + r.stdout[-200:])
     hs = [l.split() for l in lines if l.startswith('H ')][1:]     # the first: counted from hs_p's start value
-    bad = [(int(h[1]), int(h[2]) / 1e6, int(h[3])) for h in hs if int(h[1]) != 1072]
-    if bad: fail(f'{len(bad)} LCD lines other than 1072 clocks (clocks, ms, lv): {bad[:6]}')
+    adjustments = [(int(h[1]), int(h[2]) / 1e6, int(h[3])) for h in hs if int(h[1]) != 1072]
+    # The HS edge is observed at the start of the line after the measured one.
+    bad = [(clocks, t, lv) for clocks, t, lv in adjustments
+           if not (504 <= lv <= 519 and (clocks in (816, 1008, 1136, 1328) or abs(clocks - 1072) <= 32))]
+    if bad: fail(f'{len(bad)} invalid LCD lines (clocks, ms, next scanline): {bad[:6]}')
+    if not adjustments: fail('no front-porch timing corrections exercised')
+    starts = [int(l.split()[1]) for l in lines if l.startswith('A ')]
+    if len(starts) != frames or any(v != 23 for v in starts): fail(f'active start lines: {starts}')
     # writes: time of row orow of field f complete
     wr = {}
     for l in lines:
@@ -172,7 +180,7 @@ def main():
     for k, (tm, rows, nlines, lk) in enumerate(frames):
         if len(rows) != 480 or any(r[2] != 800 for r in rows):
             fail(f'frame {k}: {len(rows)} rows, pixels {sorted({r[2] for r in rows})[:4]}')
-        if not 521 <= nlines <= 529: fail(f'frame {k}: {nlines} lines')
+        if nlines != 525: fail(f'frame {k}: {nlines} lines')
         t0 = rows[0][0] if rows else tm
         if unlock_t - 20_000_000 < t0 < relock_t + 20_000_000:
             settled = False; last_field = None; continue          # around the lock loss: snow / the held field

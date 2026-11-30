@@ -50,6 +50,9 @@ module lcd_out (
     output reg         frame_tog,      // to fbuf.v: a frame starts (latch the newest field)
     output reg         fetch_tog,      // to fbuf.v: fetch source line fetch_line
     output reg  [8:0]  fetch_line
+`ifdef TRI_LCDBUF
+    , input wire       fetch_done_a
+`endif
 `endif
 );
     // ---- clock-domain crossing ------------------------------------------------
@@ -77,18 +80,15 @@ module lcd_out (
     wire [9:0]  NROW = pal_out ? 10'd576 : 10'd480;
     wire [9:0]  OSDV = pal_out ? 10'd48 : 10'd0;
 `elsif TRI_LCDBUF
-    // Buffered LCD: the 800x480 panel on fixed timing from the crystal (33.75 MHz,
-    // every line HHALF, the frame VFRAME lines give or take the frame lock's trim),
-    // each source line from the SDRAM (fbuf.v) shown twice; PAL's 288 lines into
-    // 240 rows (every sixth dropped, as the genlocked LCD). The panel never sees
-    // a line or frame shaped by the source.
+    // Buffered LCD: fixed 800x480 active raster at 33.75 MHz. The frame lock
+    // trims pixel clocks in the vertical front porch while keeping VFRAME lines.
+    // Each SDRAM row is shown twice, with every sixth source row dropped in PAL.
     localparam  HBP = 11'd56, HACT = 11'd800;
-    wire [10:0] HHALF = pal_out ? 11'd1080 : 11'd1072, HFREE = HHALF;
+    wire [10:0] HHALF = pal_out ? 11'd1080 : 11'd1072;
     wire [10:0] HSYNC = 11'd10;
     wire [10:0] GSTART = HBP + 11'd3;                  // X0 = 4: column 0 at x = 4
     wire [9:0]  VFRAME = pal_out ? 10'd625 : 10'd525;
-    wire [9:0]  VSTART = 10'd23;
-    wire [9:0]  NROW = 10'd480;
+    localparam [9:0] VSTART = 10'd23, NROW = 10'd480;
     wire [9:0]  OSDV = 10'd0;
 `elsif TRI_HDMI
     // HDMI build: 720x480p59.94 / 720x576p50 at 27 MHz, half a line 858 / 864
@@ -116,39 +116,72 @@ module lcd_out (
 `ifdef TRI_FBUF
     reg  [10:0] hc;
     reg  [9:0]  lv;
-    // Camera / Smooth: lock the frames to the fields, 3 frames to 2 fields (NTSC) or
-    // 9 to 5 (PAL). Once a cycle, at a field start, the frame should be at line
-    // PT, so the next frame starts when fbuf.v may already show this field (288 /
-    // 523 output lines later); the frame length moves by up to 4 lines to get there.
-    reg  signed [3:0] corr;
-    reg  [2:0]  fcyc;
-    wire [9:0]  VT = VFRAME + {{6{corr[3]}}, corr};
 `ifdef TRI_LCDBUF
-    // one frame a field: at the field start the frame should be at line PT, so the
-    // frame starts when LAG_W source rows of the field are in (fbuf.v races it from
-    // RACE rows on): rows come from vid_sync's line 18 / 20 on, two LCD lines a row.
-    // Camera to panel: LAG_W + ~11 source lines, ~2.7 ms (NTSC); the frame lock
-    // moves the frame by a line a field at most once in place (4 while far off).
-    localparam [9:0] LAG_W = 10'd32;
+    // One frame per field, with LAG_W rows written at the target frame start.
+    // Spread up to roughly one line's worth of time over 16 blank scanlines.
+    localparam [9:0] LAG_W = 10'd32, VFRONT = VSTART + NROW;
     wire [9:0]  PT = VFRAME - 10'd2 * ((pal_out ? 10'd20 : 10'd18) + LAG_W);
+    wire [9:0]  VT = VFRAME;
+    // The panel moves the whole picture a line when the frame length changes
+    // (board 2026-11-29/30: a ~130-clock step in the frame, as +-8 clocks on 16
+    // blank lines or one clock on every 4th line, did; no trim at all did not).
+    // A frequency lock instead: the frame is fq clocks longer than nominal, fq
+    // spread over the 16 blank lines after the picture, and fq moves one clock a
+    // field while the frame start drifts away from its target (more than 128
+    // clocks off and not coming back). Only to catch up beyond 2 / 8 lines (after
+    // a lock loss): +-64 / +-256 clocks on those lines.
+    reg signed [2:0] trim_request, porch_trim;
+    reg signed [7:0] fq;                                     // +-127 clocks a frame (~225 ppm)
+    wire porch_adjust = lv >= VFRONT && lv < VFRONT + 10'd16;
+    wire [3:0]  pk = lv[3:0] - VFRONT[3:0];                  // blank line 0..15
+    wire [10:0] fq_line = HHALF + {{7{fq[7]}}, fq[7:4]} + {10'd0, pk < fq[3:0]};
+    wire [2:0]  trim_mag = porch_trim[2] ? -porch_trim : porch_trim;
+    wire [10:0] trim_clocks = trim_mag == 3'd3 ? 11'd256 : 11'd64;
+    wire [10:0] line_clocks = !porch_adjust ? HHALF : trim_mag < 3'd2 ? fq_line :
+                              porch_trim[2] ? HHALF - trim_clocks : HHALF + trim_clocks;
 `else
+    // HDMI90 Camera / Smooth: 3 frames to 2 NTSC fields, or 9 to 5 PAL fields.
+    // At the field start, move the next frame toward PT by up to four lines.
+    reg signed [3:0] corr;
+    reg [2:0] fcyc;
+    wire [9:0]  VT = VFRAME + {{6{corr[3]}}, corr};
     wire [9:0]  PT = pal_out ? 10'd102 : 10'd237;
+    wire [10:0] line_clocks = HHALF;
 `endif
+    wire end_line = hc == line_clocks - 11'd1;
     wire signed [10:0] e0 = $signed({1'b0, lv}) - $signed({1'b0, PT});
     wire signed [10:0] eh = e0 > $signed({2'b0, VFRAME[9:1]}) ? e0 - $signed({1'b0, VFRAME}) :
                             e0 < -$signed({2'b0, VFRAME[9:1]}) ? e0 + $signed({1'b0, VFRAME}) : e0;
+`ifdef TRI_LCDBUF
+    // the frame start's offset, 64 clocks a step (a line counted as 16 steps),
+    // within +-8 lines (beyond 2 the catch-up tiers act)
+    wire signed [7:0] ef = eh > 11'sd7 ? 8'sd127 : eh < -11'sd8 ? -8'sd128 : {eh[3:0], hc[9:6]};
+    reg  signed [7:0] ef_prev;
+    always @(posedge clk) begin
+        if (rst || hz90 == 2'd0 || !locked || pal != pal_out) trim_request <= 0;
+        else if (field_ev)
+            trim_request <= eh > 11'sd8 ? 3'sd3 : eh > 11'sd2 ? 3'sd2 :
+                            eh < -11'sd8 ? -3'sd3 : eh < -11'sd2 ? -3'sd2 : 3'sd0;
+        if (rst) porch_trim <= 0;
+        else if (end_line && lv == VFRONT - 10'd1) porch_trim <= trim_request;
+        if (rst) begin fq <= 8'sd0; ef_prev <= 8'sd0; end
+        else if (field_ev && locked && hz90 != 2'd0 && pal == pal_out) begin
+            ef_prev <= ef;
+            // late and not coming back: a longer frame; early: a shorter one
+            if (ef > 8'sd2 && ef >= ef_prev && fq != 8'sd127) fq <= fq + 8'sd1;
+            else if (ef < -8'sd2 && ef <= ef_prev && fq != -8'sd127) fq <= fq - 8'sd1;
+        end
+    end
+`else
     always @(posedge clk) begin
         if (rst || hz90 == 2'd0 || !locked) begin corr <= 4'sd0; fcyc <= 3'd0; end
         else if (field_ev) begin
-`ifdef TRI_LCDBUF
-            fcyc <= 3'd0;                              // frames 1:1 with the fields
-`else
             fcyc <= fcyc >= (pal_out ? 3'd4 : 3'd1) ? 3'd0 : fcyc + 3'd1;
-`endif
             if (fcyc == 3'd0)
                 corr <= eh > 11'sd32 ? 4'sd4 : eh > 11'sd2 ? 4'sd1 : eh < -11'sd32 ? -4'sd4 : eh < -11'sd2 ? -4'sd1 : 4'sd0;
         end
     end
+`endif
     // Smooth: this frame's shifts (fbuf.v sets them at the frame start), the
     // horizontal one per row: h(row) = sh_h + sh_r / 256 x (row - rows / 2)
     reg  signed [7:0]  hh, hr; reg signed [5:0] hv;
@@ -167,7 +200,7 @@ module lcd_out (
     always @(posedge clk) begin
         if (rst) begin hc <= 11'd0; lv <= 10'd0; pal_out <= 1'b0; frame_tog <= 1'b0; fetch_tog <= 1'b0; fetch_line <= 9'd0; hn <= 9'd0; end
         else begin
-            if (hc == HHALF - 11'd1) begin
+            if (end_line) begin
                 hc <= 11'd0;
                 lv <= lv >= VT - 10'd1 ? 10'd0 : lv + 10'd1;
                 if (lv >= VT - 10'd1) begin frame_tog <= ~frame_tog; pal_out <= pal; end
@@ -187,6 +220,32 @@ module lcd_out (
 `ifdef TRI_LCDBUF
     wire [17:0] rsl5 = {9'd0, row[9:1]} * 18'd205;
     wire [8:0]  rsl = pal_out ? row[9:1] + rsl5[17:10] : row[9:1];   // the source line of this row
+    // The panel clock keeps running even if the IQ clock or SDRAM reader
+    // stops. Age the displayed field at frame boundaries in that clock.
+    reg [2:0] fetched;
+    reg saw_field, saw_fetch;
+    reg [1:0] missed;
+    reg [15:0] noise;
+    wire fetch_ev = fetched[2] ^ fetched[1];
+    wire video_stale = &missed;
+    wire [4:0] snow = noise[4:0];
+    wire [15:0] stale_pixel = {snow, snow, snow[4], snow};
+    always @(posedge clk) begin
+        if (rst) begin
+            fetched <= 0; saw_field <= 0; saw_fetch <= 0; missed <= 3; noise <= 16'hace1;
+        end else begin
+            fetched <= {fetched[1:0], fetch_done_a};
+            if (end_line && lv >= VT - 1'b1) begin
+                if ((saw_field || field_ev) && (saw_fetch || fetch_ev)) missed <= 0;
+                else if (!video_stale) missed <= missed + 1'b1;
+                saw_field <= 0; saw_fetch <= 0;
+            end else begin
+                if (field_ev) saw_field <= 1'b1;
+                if (fetch_ev) saw_fetch <= 1'b1;
+            end
+            if (video_stale) noise <= {noise[14:0], ^{noise[15], noise[13], noise[12], noise[10]}};
+        end
+    end
 `endif
 `elsif TRI_HDMI
     // Fixed CEA raster. Take the newest completed source line at the
@@ -458,6 +517,8 @@ module lcd_out (
 `else
         v3 <= boot ? lg2 : hv2 ? lb_data : 16'd0;
 `endif
+`elsif TRI_LCDBUF
+        v3 <= boot ? lg2 : hv2 ? (video_stale ? stale_pixel : lb_data) : 16'd0;
 `else
         v3 <= boot ? lg2 : hv2 ? lb_data : 16'd0;
 `endif

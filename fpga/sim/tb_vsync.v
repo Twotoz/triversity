@@ -11,7 +11,8 @@ module tb_vsync;
     wire wr_en, line_tog, field_tog, pal, locked; wire [10:0] wr_addr; wire [15:0] wr_data; wire [7:0] wr_gray; wire [8:0] line_info; wire [15:0] sync_q;
     vid_sync u_vs (.clk(clk), .rst(rst), .keep_lock(klk), .adapt(adp), .ans_lev(), .ans(ans_on), .code(code), .wr_en(wr_en), .wr_addr(wr_addr), .wr_data(wr_data), .wr_gray(wr_gray),
                    .line_tog(line_tog), .line_info(line_info), .field_tog(field_tog), .pal(pal), .locked(locked), .sync_q(sync_q));
-    integer n, k, f, fl, fh, fld = 0; reg ft = 0; reg [11:0] hcp = 0; reg pp = 0;
+    integer n, k, f, fl, fh, fld = 0; reg ft = 0; reg [11:0] hcp = 0; reg pp = 0, sync_p = 0;
+    wire line_sync = u_vs.u_chroma.line_sync;
     initial begin
         if (!$value$plusargs("n=%d", n)) n = 1000;
         $readmemh("code.hex", mem);
@@ -26,9 +27,10 @@ module tb_vsync;
         $fclose(f); $fclose(fl); $fclose(fh); $finish;
     end
     always @(posedge clk) begin
-        // hc and pal of the code mem[k - 1] (both sampled before this edge): jumps only
-        if (!rst && (u_vs.hc != hcp + 12'd1 || u_vs.pal != pp)) $fwrite(fh, "%0d %0d %0d\n", k - 1, u_vs.hc, u_vs.pal);
-        hcp <= u_vs.hc; pp <= u_vs.pal;
+        // Timing and chroma's line sync of mem[k - 1], sampled before this edge.
+        if (!rst && (u_vs.hc != hcp + 12'd1 || u_vs.pal != pp || line_sync != sync_p))
+            $fwrite(fh, "%0d %0d %0d %0d\n", k - 1, u_vs.hc, u_vs.pal, line_sync);
+        hcp <= u_vs.hc; pp <= u_vs.pal; sync_p <= line_sync;
         if (ansd && !rst) $fwrite(fa, "%0d %0d %0d %0d %0d %0d %0d\n", u_vs.hc, u_vs.cy8u, u_vs.ny, u_vs.nlev, u_vs.yacc, u_vs.nacc, u_vs.nln);
         if (!rst && u_vs.hc == 12'd0) $fwrite(fl, "%0d %0d %0d %0d\n", k, u_vs.pal, u_vs.locked, u_vs.vline);
         if (field_tog != ft) begin ft <= field_tog; fld = fld + 1; end

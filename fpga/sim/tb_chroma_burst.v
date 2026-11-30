@@ -41,7 +41,7 @@ module tb_chroma_burst;
                 ref_u = sum_u; ref_v = sum_v;
                 if (sum_u == 0 && sum_v == 0) $fatal(1, "clean NTSC has no colour");
             end
-            if ((line > 110 && line <= 141) || line == 146 ||
+            if ((line > 110 && line <= 141) ||
                 (line >= 184 && line <= 205) || line >= 250) begin
                 if (sum_u == 0 && sum_v == 0) $fatal(1, "line %0d lost colour", line);
                 hue_error = $atan2(1.0 * sum_v * ref_u - 1.0 * sum_u * ref_v,
@@ -49,8 +49,8 @@ module tb_chroma_burst;
                 if (hue_error < -0.05236 || hue_error > 0.05236)
                     $fatal(1, "line %0d: hue error %f radians", line, hue_error);
             end
-            if ((line == 145 || (line >= 206 && line < 216)) && (sum_u != 0 || sum_v != 0))
-                $fatal(1, "line %0d: colour present without a burst", line);
+            if (((line >= 145 && line < 149) || (line >= 206 && line < 216)) && (sum_u != 0 || sum_v != 0))
+                $fatal(1, "line %0d: colour present before reliable bursts returned", line);
             hc = 0; line = line + 1; sum_u = 0; sum_v = 0;
         end else hc = hc + 1'b1;
 

@@ -97,8 +97,8 @@ def chain(std, ire, cn, seed=7):
     return np.asarray(mrc3_model.run([mrc3_model.to_raw3(y[0]) for y in ys], disc=True), np.int64)
 
 
-def line_starts(codes):
-    """RTL vid_sync on the codes: (clock of hc = 0, pal, locked, vline) per line."""
+def line_starts(codes, *, include_sync=False):
+    """RTL vid_sync line records, hc and pal per clock, plus line sync if requested."""
     with tempfile.TemporaryDirectory() as t:
         t = Path(t)
         (t / 'code.hex').write_text('\n'.join(f'{c:02x}' for c in codes) + '\n')
@@ -108,11 +108,13 @@ def line_starts(codes):
         ls = np.loadtxt(t / 'ls.txt', dtype=np.int64, ndmin=2)
         jumps = np.loadtxt(t / 'hc.txt', dtype=np.int64, ndmin=2)
     hc = np.zeros(len(codes), np.int64); pal = np.zeros(len(codes), np.int64)
-    for i, (k, h, p) in enumerate(jumps):
+    line_sync = np.zeros(len(codes), bool)
+    for i, (k, h, p, sync) in enumerate(jumps):
         k = max(k, 0)
         end = jumps[i + 1][0] if i + 1 < len(jumps) else len(codes)
         hc[k:end] = h + np.arange(end - k); pal[k:end] = p
-    return ls, hc, pal
+        line_sync[k:end] = sync
+    return (ls, hc, pal, line_sync) if include_sync else (ls, hc, pal)
 
 
 def decode(codes, ls, std, luma_len=3, gain=0.25, box_mult=2, vavg=True):
@@ -200,12 +202,13 @@ def main():
     cache = HERE.parent / 'build' / f'colour_codes_{std}_{cn:g}.npz'
     if cache.exists():
         z = np.load(cache); codes, ls, hc, palk = z['codes'], z['ls'], z['hc'], z['pal']
+        line_sync = z['line_sync'] if 'line_sync' in z else None
     else:
         ire, region = source(std, rgb)
         codes = chain(std, ire, cn)
-        ls, hc, palk = line_starts(codes)
-        cache.parent.mkdir(exist_ok=True); np.savez(cache, codes=codes, ls=ls, hc=hc, pal=palk)
-    img = hw_image(codes, hc, palk, ls, std) if '--hw' in sys.argv else field_image(decode(codes, ls, std), pal)
+        ls, hc, palk, line_sync = line_starts(codes, include_sync=True)
+        cache.parent.mkdir(exist_ok=True); np.savez(cache, codes=codes, ls=ls, hc=hc, pal=palk, line_sync=line_sync)
+    img = hw_image(codes, hc, palk, ls, std, line_sync) if '--hw' in sys.argv else field_image(decode(codes, ls, std), pal)
     out = HERE.parent / 'build'; out.mkdir(exist_ok=True)
     tag = '_hw' if '--hw' in sys.argv else ''
     Image.fromarray((np.repeat(img, 2, 0) * 255).astype(np.uint8)).save(out / f'colour_{std}{tag}.png')
@@ -243,19 +246,24 @@ def sat(x, bits):
     return max(lo, min(hi, x))
 
 
-def hw_decode(codes, hc, pal, line_sync=None):
+def hw_decode(codes, hc, pal, line_sync=None, *, adaptive_bw=True, subtract_mono=True, return_muted=False):
     """Per clock: Y8u (8-code-sum units, offset like vid_sync's y), Ug, Vg (gray
-    units, V sign-corrected), kill; arrays over all clocks."""
+    units, V sign-corrected). Disable adaptive_bw for the pre-#27 baseline,
+    or subtract_mono to evaluate bypassing chroma subtraction while muted.
+    return_muted also returns the mask used by vid_sync's line averaging."""
     N = len(codes)
     c = codes.astype(np.int64) - 32
     Y8u = np.zeros(N, np.int64); Ug = np.zeros(N, np.int64); Vg = np.zeros(N, np.int64)
-    ph = INC_P if pal[0] else INC_N      # the RTL steps once between reset and the first code
+    muted = np.zeros(N, bool) if return_muted else None
+    ph = INC_N                          # the RTL steps once with the reset standard before the first code
     fadj = 0
     A = 0; G = 0; sw = 1; kill = True
     BI = BQ = 0
     xq = yq = 0; amp = 0; theta_at = -1; theta = 0; xp = yp = 0; theta_avg = 0
     valid_burst = valid_previous = previous_pal = False
     good_bursts = held_lines = step_votes = step_angle = 0
+    porch_noise = saturation = recovery = 0
+    phase_ok = False
     # streaming filter state
     hist_pu = [0] * 24; hist_pv = [0] * 24; hist_u1 = [0] * 24; hist_v1 = [0] * 24
     u1 = v1 = u2 = v2 = 0
@@ -277,6 +285,13 @@ def hw_decode(codes, hc, pal, line_sync=None):
         pu, pv = ck * s, ck * co
         h = int(hc[k])
         threshold = KILL_P if p else KILL_N
+        synced = line_sync is None or line_sync[k]
+        if p != previous_pal:
+            saturation = recovery = 0
+        if h == 335:
+            porch_noise = 0
+        elif 336 <= h < 368 and k >= 2:
+            porch_noise += abs(ck - int(c[k - 2]))
         # burst
         if h == 0:
             BI = BQ = 0
@@ -299,6 +314,10 @@ def hw_decode(codes, hc, pal, line_sync=None):
             angle = theta_avg if p else theta
             err = ((angle + 32768) & 0xFFFF) - 32768
             far_phase = abs(err) > 8192
+            swing = ((theta - theta_avg + 32768) & 0xFFFF) - 32768
+            phase_ok = not far_phase and (
+                not p or (4096 <= abs(swing) <= 12288 and (swing > 0) == (sw < 0))
+            )
             step_delta = ((theta - step_angle + 32768) & 0xFFFF) - 32768
             same_step = abs(step_delta) <= 4096
             accept_step = step_votes == 2 and same_step
@@ -327,6 +346,21 @@ def hw_decode(codes, hc, pal, line_sync=None):
                 A += asr((amp if valid_burst else 0) - A, 3)
                 kill = not valid_burst or A < threshold
                 G = 0 if kill else (K_P if p else K_N) // A
+        if h == 400:
+            if not synced or kill or not valid_burst:
+                saturation = recovery = 0
+            elif not phase_ok or amp < porch_noise * 16:
+                saturation = max(0, saturation - 2)
+                recovery = 0
+            elif amp < porch_noise * 32:
+                if saturation > 2:
+                    saturation -= 1
+                recovery = 0
+            elif saturation < 4:
+                if recovery == 3:
+                    saturation += 1
+                else:
+                    recovery += 1
         # chroma filters (boxcar n, twice)
         hist_pu = [pu] + hist_pu[:23]; hist_pv = [pv] + hist_pv[:23]
         u1 = u1 + pu - hist_pu[n]; v1 = v1 + pv - hist_pv[n]
@@ -337,17 +371,21 @@ def hw_decode(codes, hc, pal, line_sync=None):
         cd, sd, cod = dl_c[n - 1], dl_s[n - 1], dl_co[n - 1]
         chr_ = asr(u2, 4) * sd + asr(v2, 4) * cod
         ch16 = asr(sat(asr(chr_, 7), 18) * (M_P if p else M_N), 13)
-        yc16 = 16 * cd - ch16
+        mono = adaptive_bw and saturation == 0
+        if return_muted:
+            muted[k] = mono
+        yc16 = 16 * cd - (0 if mono and not subtract_mono else ch16)
         hist_y = [yc16] + hist_y[:3]
         y4 = sum(hist_y)
         Y8u[k] = min(1023, max(0, asr(y4, 3) + 256))
-        if kill:
+        gain = (0, G >> 2, G >> 1, (G >> 1) + (G >> 2), G)[saturation] if adaptive_bw else G
+        if kill or not gain:
             Ug[k] = Vg[k] = 0
         else:
-            Ug[k] = sat(asr(sat(asr(u2, 2), 18) * G, 14), 10)
-            Vg[k] = sat(asr(sat(asr(v2, 2), 18) * G, 14), 10) * sw
+            Ug[k] = sat(asr(sat(asr(u2, 2), 18) * gain, 14), 10)
+            Vg[k] = sat(asr(sat(asr(v2, 2), 18) * gain, 14), 10) * sw
         ph = (ph + (INC_P if p else INC_N) + fadj + corr) & 0xFFFFFFFF
-    return Y8u, Ug, Vg
+    return (Y8u, Ug, Vg, muted) if return_muted else (Y8u, Ug, Vg)
 
 
 def emit_tables():
@@ -367,10 +405,10 @@ def rgb565(Yg, U, V):
     return (cl(R) >> 3) << 11 | (cl(Gc) >> 2) << 5 | (cl(B) >> 3)
 
 
-def hw_image(codes, hc, pal, ls, std):
+def hw_image(codes, hc, pal, ls, std, line_sync=None):
     """The last full field from hw_decode, sampled like vid_sync's pixels
     (levels measured from Y8u per line; PAL U/V averaged with the line before)."""
-    Y8u, Ug, Vg = hw_decode(codes, hc, pal)
+    Y8u, Ug, Vg, muted = hw_decode(codes, hc, pal, line_sync, return_muted=True)
     p = std == 'PAL'
     hstart, act = (467, 2012) if p else (423, 2036)     # vid_sync HSTART_V / ACT_V (+12: from the true edge)
     lines = {}
@@ -387,8 +425,9 @@ def hw_image(codes, hc, pal, ls, std):
         k8 = 26112 // max(porch - tip, 8)
         idx = np.array([at(hstart + (x * act) // 800) for x in range(800)])
         U, V = Ug[idx], Vg[idx]
-        if prev is not None:                              # U, V averaged with the line above (NTSC too)
-            Uo, Vo = (U + prev[0]) >> 1, (V + prev[1]) >> 1
+        if prev is not None:
+            Uo = np.where(muted[idx], 0, (U + prev[0]) >> 1)
+            Vo = np.where(muted[idx], 0, (V + prev[1]) >> 1)
         else:
             Uo, Vo = U, V
         prev = (U, V)

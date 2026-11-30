@@ -6,15 +6,17 @@
 //    successive bursts (their +-45 degrees cancel), the V switch from this
 //    burst against that mean;
 //    a PI loop on the NCO (Kp 1/4 turn per turn, Ki in phase per clock)
-//  - saturation: burst amplitude (max + min / 2) smoothed over lines, gain
-//    G = K / A by a sequential divider, colour off below a minimum burst
+//  - saturation: gain G = K / A by a sequential divider, attenuated when
+//    the burst is weak relative to porch noise or phase is unreliable
 //  - U, V: two boxcars of two subcarrier periods (22 NTSC, 18 PAL clocks)
 //  - luma: 16 x code minus the remodulated chroma, a 4-clock boxcar,
 //    in vid_sync's units (sum of 8 codes)
 // Bit-exact with fpga/model/chroma_model.hw_decode (fpga/sim/run_chroma_tb.py),
 // outputs 6 clocks after the code they belong to.
 `default_nettype none
-module chroma (
+module chroma #(
+    parameter ADAPTIVE_BW = 1
+) (
     input  wire              clk,
     input  wire              rst,
     input  wire [5:0]        code,
@@ -23,7 +25,8 @@ module chroma (
     input  wire              line_sync,
     output reg  [9:0]        y8u,        // luma, sum-of-8-codes units (vid_sync's y)
     output reg  signed [9:0] ug,         // U, V in gray units (255 = 100 IRE), V sign-corrected
-    output reg  signed [9:0] vg
+    output reg  signed [9:0] vg,
+    output wire              colour_muted
 );
     localparam [31:0] INC_N = 32'd384350767, INC_P = 32'd476056188;
     // burst gate: a whole number of subcarrier periods (NTSC 5 = 55.9 samples -> 56,
@@ -179,6 +182,71 @@ module chroma (
             end else if (dv_n == 5'd0 && !kill) gk <= dv_q;
         end
     end
+    // Per-line noise on the flat back porch, after either burst gate. The
+    // demodulator holds its codes for two clocks, so compare two clocks apart.
+    reg [5:0] code_d1, code_d2;
+    reg [10:0] porch_noise;
+    wire [6:0] noise_delta = {1'b0, code} - {1'b0, code_d2};
+    wire [5:0] noise_abs = noise_delta[6] ? -noise_delta[5:0] : noise_delta[5:0];
+    always @(posedge clk) begin
+        code_d1 <= code;
+        code_d2 <= code_d1;
+        if (rst || hc == 12'd335) porch_noise <= 0;
+        else if (hc >= 12'd336 && hc < 12'd368)
+            porch_noise <= porch_noise + {5'd0, noise_abs};
+    end
+
+    // Confidence is separate from the burst PLL. NTSC may hold its phase
+    // through an outlier while saturation drops. In PAL the mean must stay
+    // near -U and the alternating swing must be 45 +/- 22.5 degrees.
+    wire signed [15:0] swing = $signed(dcm);
+    wire pal_swing_ok = ((swing >= 16'sd4096 && swing <= 16'sd12288) ||
+                         (swing <= -16'sd4096 && swing >= -16'sd12288)) && swp == sw;
+    reg phase_ok;
+    always @(posedge clk) if (ev)
+        phase_ok <= !far_phase && (!pal || pal_swing_ok);
+
+    // Burst amplitude and sum of code differences have different scales.
+    // Compare in the burst units with shifts. Update in blanking, after the
+    // porch and divider, at 0, 1/4, 1/2, 3/4 or full saturation.
+    reg [2:0] saturation;
+    reg [1:0] recovery;
+    always @(posedge clk) begin
+        if (rst || pal != previous_pal) begin
+            saturation <= 0;
+            recovery <= 0;
+        end else if (hc == 12'd400) begin
+            // line_sync qualifies this line's edge and is low again at the
+            // start of the next line, until vid_sync sees the next pulse.
+            if (!line_sync || kill || !valid_burst) begin
+                saturation <= 0;
+                recovery <= 0;
+            end else if (!phase_ok || amp < {1'b0, porch_noise, 4'd0}) begin
+                saturation <= saturation >= 3'd2 ? saturation - 3'd2 : 3'd0;
+                recovery <= 0;
+            end else if (amp < {porch_noise, 5'd0}) begin
+                if (saturation > 3'd2) saturation <= saturation - 3'd1;
+                recovery <= 0;
+            end else if (saturation < 3'd4) begin
+                // Four reliable bursts before the first upward step. Keep
+                // ramping on consecutive good lines until full colour.
+                if (&recovery) saturation <= saturation + 3'd1;
+                else recovery <= recovery + 2'd1;
+            end
+        end
+    end
+    reg [10:0] adaptive_gain;
+    always @(posedge clk) begin
+        case (saturation)
+            3'd4: adaptive_gain <= gk;
+            3'd3: adaptive_gain <= (gk >> 1) + (gk >> 2);
+            3'd2: adaptive_gain <= gk >> 1;
+            3'd1: adaptive_gain <= gk >> 2;
+            default: adaptive_gain <= 0;
+        endcase
+    end
+    wire [10:0] colour_gain = ADAPTIVE_BW ? adaptive_gain : gk;
+    assign colour_muted = ADAPTIVE_BW && saturation == 0;
     // ---- chroma filters: two boxcars of n (pipelined; filters restart on a standard change) ----
     // The delay lines are 32-entry RAM rings (registered reads, the
     // address one clock ahead). "Cleared" on a reset or a standard change:
@@ -265,8 +333,8 @@ module chroma (
         sat18w = v > 22'sd131071 ? 18'sd131071 : v < -22'sd131072 ? -18'sd131072 : v[17:0];
     endfunction
     wire [35:0] m_ug, m_vg;
-    mul18 u_ug (.a(sat18w(u2 >>> 2)), .b({7'd0, gk}), .y(m_ug));
-    mul18 u_vg (.a(sat18w(v2 >>> 2)), .b({7'd0, gk}), .y(m_vg));
+    mul18 u_ug (.a(sat18w(u2 >>> 2)), .b({7'd0, colour_gain}), .y(m_ug));
+    mul18 u_vg (.a(sat18w(v2 >>> 2)), .b({7'd0, colour_gain}), .y(m_vg));
     wire signed [35:0] ugp = $signed(m_ug) >>> 14, vgp = $signed(m_vg) >>> 14;
     function signed [9:0] sat10; input signed [35:0] v;
         sat10 = v > 36'sd511 ? 10'sd511 : v < -36'sd512 ? -10'sd512 : v[9:0];

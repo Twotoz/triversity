@@ -305,8 +305,10 @@ module vid_sync (
     wire        lev_line_ok = lev_shape_ok && (lev_deep || lev_miss == 7'd96);
     // ---- colour (chroma.v) and the pixel stage ----
     wire [9:0] cy8u; wire signed [9:0] cug, cvg;
+    wire colour_muted;
     chroma u_chroma (.clk(clk), .rst(rst), .code(code), .hc(hc), .pal(pal),
-                     .line_sync(seen && lock >= 4'd8), .y8u(cy8u), .ug(cug), .vg(cvg));
+                     .line_sync(seen && lock >= 4'd8), .y8u(cy8u), .ug(cug), .vg(cvg),
+                     .colour_muted(colour_muted));
     // ---- adaptive noise suppression (menu Signal: Noise filter) ----
     // noise: the sum of |Y - Y four clocks before| over hc 320..367 (the flat
     // back porch) of 64 lines; level 0..3 from it (one step per 64 lines);
@@ -361,8 +363,9 @@ module vid_sync (
     // ($signed: a concatenation is unsigned and >>> would shift in zeros)
     wire signed [10:0] usum = $signed({p_u[9], p_u}) + $signed({uq[9], uq});
     wire signed [10:0] vsum = $signed({p_v[9], p_v}) + $signed({vq[9], vq});
-    wire signed [10:0] uo = usum >>> 1;
-    wire signed [10:0] vo = vsum >>> 1;
+    // Do not let the previous line bleed back into a muted line.
+    wire signed [10:0] uo = colour_muted ? 11'sd0 : usum >>> 1;
+    wire signed [10:0] vo = colour_muted ? 11'sd0 : vsum >>> 1;
     wire signed [12:0] rr = yg + vo + (vo >>> 3) + (vo >>> 6);
     wire signed [12:0] gg = yg - ((uo >>> 2) + (uo >>> 3) + (uo >>> 6)) - ((vo >>> 1) + (vo >>> 4) + (vo >>> 6));
     wire signed [12:0] bb = yg + (uo <<< 1) + (uo >>> 5);

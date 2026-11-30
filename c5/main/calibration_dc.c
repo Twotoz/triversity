@@ -1354,8 +1354,7 @@ void servo_service(void)
                 if (g < s_dco_floor) s_dco_floor = g;
                 s_dco_dirty = true;
                 ++s_dco_floor_promoted;
-                printf("DCO row=%u floor_promoted codes=%d/%d dc_mcells=%d/%d (DC on a FLOOR row, live servo)
-",
+                printf("DCO row=%u floor_promoted codes=%d/%d dc_mcells=%d/%d (DC on a FLOOR row, live servo)\n",
                        g, pair[0], pair[1], dc[0], dc[1]);
                 dco_post_gain(g);
                 dc_servo_forget_step(&s_servo, sr);

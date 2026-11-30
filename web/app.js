@@ -50,13 +50,13 @@ const current = () => releases[parseInt($('release').value, 10)] || null;
 const asset = (rel, name) => rel && rel.assets.find(a => a.name === name);
 const assetUrl = a => a.local_url || a.url;
 const BITSTREAMS = [
-  ['triversity_lcd.fs', 'LCD', 'The 800x480 RGB LCD, buffered (~3 ms), with the full menu.'],
-  ['triversity_lcd_dvr.fs', 'LCD-DVR', 'The LCD line by line with the HQ DVR (every field as a colour JPEG to the TF card) and a compact OSD.'],
-  ['triversity_hdmi.fs', 'HDMI', 'The HDMI port, 720x480p60 / 720x576p50, with the full menu.'],
-  ['triversity_hdmi_dvr.fs', 'HDMI-DVR', 'HDMI with the HQ DVR and a compact OSD.'],
-  ['triversity_hdmi90.fs', 'HDMI90', 'HDMI at 90 Hz for screens that need it.'],
-  ['triversity_lcd_debug.fs', 'LCD-DEBUG', 'LCD with a live status on the Tang\'s USB serial.'],
-  ['triversity_hdmi_debug.fs', 'HDMI-DEBUG', 'HDMI with a live status on the Tang\'s USB serial.'],
+  ['triversity_lcd.fs', 'LCD', 'The 800x480 RGB LCD, buffered (~3 ms), Triversity (3 C5s), full menu.'],
+  ['triversity_lcd_dvr.fs', 'LCD-DVR', 'The LCD with the DVR (every field as a colour JPEG to the TF card), Diversity (2 C5s), compact OSD.'],
+  ['triversity_hdmi.fs', 'HDMI', 'HDMI 720x480p60 / 720x576p50, Triversity (3 C5s), full menu.'],
+  ['triversity_hdmi_dvr.fs', 'HDMI-DVR', 'HDMI with the DVR, Diversity (2 C5s), compact OSD.'],
+  ['triversity_hdmi90.fs', 'HDMI90', 'HDMI at 90 Hz for screens that need it, Diversity (2 C5s), full menu.'],
+  ['triversity_lcd_debug.fs', 'LCD-DEBUG', 'The LCD line by line, Triversity, with a live status on the Tang\'s USB serial.'],
+  ['triversity_hdmi_debug.fs', 'HDMI-DEBUG', 'HDMI, Triversity, with a live status on the Tang\'s USB serial.'],
 ];
 const currentFpga = () => releases[parseInt($('fpgaRelease').value, 10)] || null;
 const fpgaAsset = () => asset(currentFpga(), $('fpgaBuild').value);

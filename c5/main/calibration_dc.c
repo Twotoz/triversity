@@ -1335,13 +1335,14 @@ void servo_service(void)
                 if (abs(dc[a]) > DC_FAULT_DC_MCELLS && (t <= 0 || t >= 511)) dc_fault_mark(2u, g);
             }
         }
-        /* A FLOOR row ("nothing to correct") with clear DC was marked so
-         * wrongly: by noise pinned on a rail (#24), or as the table of
-         * another filter. The servo skipped it for good (board C
-         * 2026-11-30: 5.7 cells, 99.8 % clipped, 1517 skips, no step).
+        /* A FLOOR row ("nothing to correct") or a missing row (a search that
+         * did not converge) with clear DC: FLOOR was marked wrongly, by noise
+         * pinned on a rail (#24) or as the table of another filter. The servo
+         * skipped both for good (board C 2026-11-30: 5.7 cells, 99.8 %
+         * clipped, 1517 skips, no step; at the top gain rows 80-83 missing).
          * Promote it to an own row from the codes the chip uses now, held,
          * as a template row, so the servo trims it like any other. */
-        if (s_dco.e[g].valid == DCO_ROW_FLOOR && !s_dco_banned[g] && g == s_current_gain &&
+        if (s_dco.e[g].valid != DCO_ROW_OK && !s_dco_banned[g] && g == s_current_gain &&
             (abs(dc[0]) > DC_FLOOR_PROMOTE_MCELLS || abs(dc[1]) > DC_FLOOR_PROMOTE_MCELLS) && !phy_dco_held()) {
             int pair[2];
             if (phy_dco_read_pair(pair)) {

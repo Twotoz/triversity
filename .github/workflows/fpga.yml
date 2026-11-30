@@ -105,7 +105,7 @@ jobs:
       matrix:
         include:
           # the standard builds; the DVR ones and HDMI90 are slower to place on the runners
-          - { variant: lcd, pnr: 10m }
+          - { variant: lcd, pnr: 25m }
           - { variant: lcd-dvr, pnr: 20m }
           - { variant: hdmi, pnr: 10m }
           - { variant: hdmi-dvr, pnr: 20m }

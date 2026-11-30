@@ -56,7 +56,7 @@ module tb_align;
     align_b u_oc (.clk_b(clk_c), .raw_b_in(rc), .clk_a(clk_a), .rst_a(rst), .ref_lost(1'b0), .raw_a(ra), .raw_a_d(o_ad2), .raw_b(o_c), .en_b(o_enc), .b_alive(o_alc), .lag());
     // the shared one
     wire [7:0] n_ad, n_b, n_c; wire n_enb, n_enc, n_alb, n_alc; wire [5:0] n_lb, n_lc;
-    align_bc u_n (.clk_b(clk_b), .clk_c(clk_c), .raw_b_in(rb), .raw_c_in(rc), .clk_a(clk_a), .rst_a(rst), .ref_lost(1'b0), .raw_a(ra),
+    align_bc u_n (.clk_b(clk_b), .clk_c(clk_c), .raw_b_in(rb), .raw_c_in(rc), .clk_a(clk_a), .rst_a(rst), .ref_lost(1'b0), .ref_weak(1'b0), .raw_a(ra),
                   .raw_a_d(n_ad), .raw_b(n_b), .raw_c(n_c), .en_b(n_enb), .en_c(n_enc), .b_alive(n_alb), .c_alive(n_alc),
                   .lag_b(n_lb), .lag_c(n_lc));
     // per sample after the settle time: the aligned sample equals A's at the

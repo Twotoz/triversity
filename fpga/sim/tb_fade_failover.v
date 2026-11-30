@@ -4,7 +4,7 @@ module tb_fade_failover;
     reg clk = 0, rst = 1;
     reg [20:0] stimulus [0:524287], sample = 0;
     wire [7:0] a, b, c;
-    wire en_b, en_c, alive_b, alive_c, ref_lost;
+    wire en_b, en_c, alive_b, alive_c, ref_lost, ref_weak;
     wire [5:0] code;
     wire [2:0] valid = sample[20:18];
     integer k, n;
@@ -15,7 +15,7 @@ module tb_fade_failover;
         nib = {r[5:3], 1'b0, r[2:0], 1'b0};
     endfunction
     align_bc align (.clk_a(clk), .clk_b(clk), .clk_c(clk), .rst_a(rst),
-                    .ref_lost(ref_lost), .raw_a(nib(sample[5:0])),
+                    .ref_lost(ref_lost), .ref_weak(ref_weak), .raw_a(nib(sample[5:0])),
                     .raw_b_in(nib(sample[11:6])), .raw_c_in(nib(sample[17:12])),
                     .raw_a_d(a), .raw_b(b), .raw_c(c), .en_b(en_b), .en_c(en_c),
                     .b_alive(alive_b), .c_alive(alive_c), .lag_b(), .lag_c());
@@ -24,7 +24,7 @@ module tb_fade_failover;
         .raw_b({b[7:5], b[3:1]}), .raw_c({c[7:5], c[3:1]}),
         .en_b(en_b), .en_c(en_c), .avail_b(alive_b), .avail_c(alive_c),
         .va(valid[0]), .vb(valid[1]), .vc(valid[2]),
-        .code(code), .ref_lost(ref_lost), .wts());
+        .code(code), .ref_lost(ref_lost), .ref_weak(ref_weak), .wts());
     initial begin
         if (!$value$plusargs("n=%d", n)) $fatal(1, "missing sample count");
         $readmemh("fade.hex", stimulus, 0, n - 1);

@@ -107,7 +107,7 @@ module tri_top (
     end
     // ---- alignment of B and C to A ----
     wire [7:0] a_al1, a_al2, b_al, c_al;
-    wire       en_b, en_c, b_alive, c_alive, ref_lost;
+    wire       en_b, en_c, b_alive, c_alive, ref_lost, ref_weak;
 `ifdef TRI_NO_C
     // the HQ DVR build fuses two C5s (Diversity): C5 C's logic makes room for the JPEG encoder
     align_b u_alb (.clk_b(b_gclk), .raw_b_in(nib(cap_b)), .clk_a(a_gclk), .rst_a(rst), .ref_lost(ref_lost), .raw_a(nib(ra)),
@@ -116,7 +116,7 @@ module tri_top (
 `else
     // one alignment engine shared by B and C (align_bc.v)
     align_bc u_albc (.clk_b(b_gclk), .clk_c(c_gclk), .raw_b_in(nib(cap_b)), .raw_c_in(nib(cap_c)), .clk_a(a_gclk), .rst_a(rst),
-                     .ref_lost(ref_lost), .raw_a(nib(ra)), .raw_a_d(a_al1), .raw_b(b_al), .raw_c(c_al), .en_b(en_b), .en_c(en_c),
+                     .ref_lost(ref_lost), .ref_weak(ref_weak), .raw_a(nib(ra)), .raw_a_d(a_al1), .raw_b(b_al), .raw_c(c_al), .en_b(en_b), .en_c(en_c),
                      .b_alive(b_alive), .c_alive(c_alive), .lag_b(), .lag_c());
     assign a_al2 = a_al1;
 `endif
@@ -173,7 +173,7 @@ module tri_top (
 `endif
                       .clk(a_gclk), .rst(rst), .raw_a(a_m), .raw_b(b_m), .raw_c(c_m),
                       .en_b(en_b & b_alive & use_b), .en_c(en_c & c_alive & use_c),
-                      .avail_b(b_alive & use_b), .avail_c(c_alive & use_c), .va(va), .vb(vb), .vc(vc), .code(code), .ref_lost(ref_lost), .wts(lg_w));
+                      .avail_b(b_alive & use_b), .avail_c(c_alive & use_c), .va(va), .vb(vb), .vc(vc), .code(code), .ref_lost(ref_lost), .ref_weak(ref_weak), .wts(lg_w));
     // ---- video timing and line capture ----
     wire        wr_en, line_tog, field_tog, pal, locked;
     wire [10:0] wr_addr; wire [15:0] wr_data; wire [7:0] wr_gray; wire [8:0] line_info; wire line_skip; wire [15:0] sync_q; wire wide, fields_real; wire [6:0] fps_real, fps_pred; wire [15:0] gain_k8;

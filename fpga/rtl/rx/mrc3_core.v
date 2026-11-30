@@ -128,6 +128,7 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
     input  wire       va, vb, vc,   // per sample, with raw_*
     output reg  [5:0] code,         // the Rescue PLL's code (the only demodulator)
     output wire       ref_lost,
+    output wire       ref_weak,      // align_bc: A poor or clearly worse than the best other branch
     output wire [23:0] wts          // logger: the weights in use {C, B, A}
 );
     reg [7:0] g_rom   [0:255];
@@ -319,6 +320,7 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
         wire [9:0] rq_q = m2j >= 16'd2048 ? rq : 10'd511;
         wire [9:0] other = !avail_c || !HAS_C || (avail_b && rq_s[1] <= rq_s[2]) ? rq_s[1] : rq_s[2];
         wire       others = avail_b || (HAS_C && avail_c);
+        wire signed [9:0] rq_d = $signed(rq_q) - $signed(rq_s[wj]);
         always @(posedge clk) begin
             if (rst) begin
                 score[0] <= 4'd8;
@@ -327,17 +329,23 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
                 rq_s[0] <= 10'd511; rq_s[1] <= 10'd511; rq_s[2] <= 10'd511;
                 rel <= 4'd0;
             end else if (st == S_STORE) begin
-                rq_s[wj] <= rq_q;
+                // averaged over rounds (1/8): one round's rq of noise (380-460 at
+                // 3-bit IQ) overlaps FM at 0 dB (370-435); the mean separates them
+                rq_s[wj] <= rq_s[wj] + {{3{rq_d[9]}}, rq_d[9:3]};
                 if (rq <= 10'd440 && m2j >= 16'd2048) begin
                     if (!(&score[wj])) score[wj] <= score[wj] + 1'b1;
                 end else if (rq >= 10'd470 || m2j < 16'd2048) begin
                     if (score[wj] != 0) score[wj] <= score[wj] - 1'b1;
                 end
-                // A against the best other branch, once a round (B, C from the last one)
+                // A against the best other branch, once a round (B, C from the last
+                // one), on the round averages: a noise A jitters (rq 380-460) about
+                // a weak B's mean. Back to A at once when A is clearly strong this
+                // round (rq <= 300, about +10 dB: noise never gets there).
                 if (wj == 2'd0) begin
-                    if (others && rq_q > other + 10'd40) begin
+                    if (others && rq_q <= 10'd300 && rq_q <= other + 10'd16) rel <= 4'd0;
+                    else if (others && rq_s[0] > other + 10'd16) begin
                         if (!(&rel)) rel <= rel + 1'b1;
-                    end else if (!others || rq_q + 10'd16 <= other) begin
+                    end else if (!others || rq_s[0] <= other) begin
                         if (rel != 0) rel <= rel - 1'b1;
                     end
                 end
@@ -367,6 +375,7 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
     assign ref_lost = FAILOVER && (a_worse ||
         (!good[0] && ((avail_b && good[1]) || (HAS_C && avail_c && good[2]))));
     assign poor_a = ref_lost;
+    assign ref_weak = FAILOVER && (!good[0] || a_worse);
     // During a short A marker the existing rotated, aligned branches can
     // still carry the picture. If A loses RF, its rotations are unreliable;
     // select a proven B or C directly while A-based alignment reacquires.

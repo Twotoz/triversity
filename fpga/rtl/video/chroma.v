@@ -70,12 +70,13 @@ module chroma #(
     wire signed [15:0] cxi = hc == BE + 12'd1 ? xq : xa, cyi = hc == BE + 12'd1 ? yq : ya;
     // the CORDIC's sums on ADDSUB carry chains (rtl/rx/addsub.v): pre-rotation 0 -/+ v,
     // steps x +/- y >> n, y -/+ x >> n, angle +/- atan
-    wire [17:0] cx0, cy0, cxn, cyn; wire [15:0] angn;
+    wire [17:0] cxn, cyn; wire [15:0] angn;
     wire        cpos = cy > 0;
-    addsub #(18) u_cx0 (.a(18'd0), .b({{2{cxi[15]}}, cxi}), .sub(cxi[15]), .y(cx0));
-    addsub #(18) u_cy0 (.a(18'd0), .b({{2{cyi[15]}}, cyi}), .sub(cxi[15]), .y(cy0));
-    addsub #(18) u_cxn (.a(cx), .b(cy >>> cn), .sub(~cpos), .y(cxn));
-    addsub #(18) u_cyn (.a(cy), .b(cx >>> cn), .sub(cpos), .y(cyn));
+    wire signed [17:0] cx_step = cx >>> cn, cy_step = cy >>> cn;
+    addsub #(18) u_cxn (.a(c_go ? 18'd0 : cx), .b(c_go ? {{2{cxi[15]}}, cxi} : cy_step),
+                        .sub(c_go ? cxi[15] : ~cpos), .y(cxn));
+    addsub #(18) u_cyn (.a(c_go ? 18'd0 : cy), .b(c_go ? {{2{cyi[15]}}, cyi} : cx_step),
+                        .sub(c_go ? cxi[15] : cpos), .y(cyn));
     addsub #(16) u_ang (.a(ang), .b(atan_lut(cn)), .sub(~cpos), .y(angn));
     always @(posedge clk) begin
         if (rst) begin
@@ -91,7 +92,7 @@ module chroma #(
         end
         if (hc == BE + 12'd12) t_cur <= ang;
         if (c_go) begin
-            cx <= cx0; cy <= cy0; ang <= cxi[15] ? 16'd32768 : 16'd0;
+            cx <= cxn; cy <= cyn; ang <= cxi[15] ? 16'd32768 : 16'd0;
             cn <= 4'd0; crun <= 1'b1;
         end else if (crun) begin
             cx <= cxn; cy <= cyn; ang <= angn;
@@ -155,7 +156,12 @@ module chroma #(
     wire [15:0] a_n = acc_a + {{3{adiff[16]}}, adiff[15:3]};
     wire colour_on = valid_burst && a_n >= KILL;
     // divider G = K / A
-    reg  [19:0] dv_k; reg [15:0] dv_a; reg [20:0] dv_r; reg [10:0] dv_q; reg [4:0] dv_n; reg dv_run;
+    reg  [19:0] dv_k; reg [15:0] dv_a; reg [15:0] dv_r; reg [10:0] dv_q; reg [4:0] dv_n; reg dv_run;
+    // The remainder is smaller than the latched divisor after each step.
+    // One extra bit shifts in the next numerator bit, another holds borrow.
+    wire [16:0] dividend = {dv_r, dv_k[19]};
+    wire [17:0] div_diff = {1'b0, dividend} - {2'b0, dv_a};
+    wire div_bit = !div_diff[17];
     reg  [10:0] gk;
     always @(*) ph_n = ph + (pal ? INC_P : INC_N) + {{11{fadj_n[20]}}, fadj_n} + corr;
     always @(posedge clk) begin
@@ -171,11 +177,11 @@ module chroma #(
             if (ev && !reject_phase) begin
                 if (valid_burst) sw <= pal && !swp;
                 acc_a <= a_n; kill <= !colour_on;
-                dv_k <= pal ? K_P : K_N; dv_a <= a_n; dv_r <= 21'd0; dv_q <= 11'd0; dv_n <= 5'd20; dv_run <= colour_on;
+                dv_k <= pal ? K_P : K_N; dv_a <= a_n; dv_r <= 16'd0; dv_q <= 11'd0; dv_n <= 5'd20; dv_run <= colour_on;
                 if (!colour_on) gk <= 11'd0;
             end else if (dv_run) begin                 // restoring division, one bit a clock
-                if ({dv_r[19:0], dv_k[19]} >= {5'd0, dv_a}) begin dv_r <= {dv_r[19:0], dv_k[19]} - {5'd0, dv_a}; dv_q <= {dv_q[9:0], 1'b1}; end
-                else begin dv_r <= {dv_r[19:0], dv_k[19]}; dv_q <= {dv_q[9:0], 1'b0}; end
+                dv_r <= div_bit ? div_diff[15:0] : dividend[15:0];
+                dv_q <= {dv_q[9:0], div_bit};
                 dv_k <= {dv_k[18:0], 1'b0};
                 dv_n <= dv_n - 5'd1;
                 if (dv_n == 5'd1) begin dv_run <= 1'b0; end

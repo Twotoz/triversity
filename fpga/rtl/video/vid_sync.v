@@ -296,6 +296,9 @@ module vid_sync (
     // ---- quality window ---------------------------------------------------------------
     reg  [22:0] qtim; reg [15:0] qcnt;
     wire        dv_bit = (16'd26112 >> (dv_n - 5'd1)) & 16'd1;
+    wire [9:0]  dividend = {dv_rem[8:0], dv_bit};
+    wire [10:0] div_diff = {1'b0, dividend} - {2'b0, dv_den};
+    wire        div_bit = !div_diff[10];
 
     wire signed [12:0] e = (hc_cross > (HT >> 1)) ? $signed({1'b0, hc_cross}) - $signed({1'b0, HT}) : $signed({1'b0, hc_cross});
     wire inwin = e >= -13'sd40 && e <= 13'sd40;
@@ -489,13 +492,8 @@ module vid_sync (
                 dv_den <= (porch > tip + 9'd8) ? porch - tip : 9'd8;
                 dv_q <= 16'd0; dv_rem <= 10'd0; dv_n <= 5'd16; dv_run <= 1'b1;
             end else if (dv_run) begin
-                if ({dv_rem[8:0], dv_bit} >= {1'b0, dv_den}) begin
-                    dv_rem <= {dv_rem[8:0], dv_bit} - {1'b0, dv_den};
-                    dv_q <= {dv_q[14:0], 1'b1};
-                end else begin
-                    dv_rem <= {dv_rem[8:0], dv_bit};
-                    dv_q <= {dv_q[14:0], 1'b0};
-                end
+                dv_rem <= div_bit ? div_diff[9:0] : dividend;
+                dv_q <= {dv_q[14:0], div_bit};
                 dv_n <= dv_n - 5'd1;
                 if (dv_n == 5'd1) dv_run <= 1'b0;
             end else k8 <= dv_q;

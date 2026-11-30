@@ -215,12 +215,15 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
                 m2[k] <= m2[k] + pk[k] - (m2[k] >> 6);
                 m4[k] <= m4[k] + psq[k] - (m4[k] >> 6);
             end
-            if (idx2 == 7'd127) begin
-                for (k = 0; k < 3; k = k + 1) begin
-                    snap_m2[k] <= v2[k] ? m2[k] + pk[k] - (m2[k] >> 6) : m2[k];
-                    snap_m4[k] <= v2[k] ? m4[k] + psq[k] - (m4[k] >> 6) : m4[k];
-                end
-                snap_go <= 1'b1;
+            if (idx2 == 7'd127) snap_go <= 1'b1;
+        end
+        // When the weight engine sees snap_go it only enters S_LOAD.
+        // Capture the already-updated moments on that edge, before S_LOAD
+        // reads them. Invalid samples are already handled by the integrators.
+        if (snap_go) begin
+            for (k = 0; k < 3; k = k + 1) begin
+                snap_m2[k] <= m2[k];
+                snap_m4[k] <= m4[k];
             end
         end
         ca_i3 <= ca_i2; ca_q3 <= ca_q2;

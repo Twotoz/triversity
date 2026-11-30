@@ -476,11 +476,44 @@ module lcd_out (
             default: pal8 = {8'd16, 8'd18, 8'd22};
         endcase
     endfunction
-    function [9:0] mul171s9; input [9:0] s; reg [17:0] p; begin
-        p = {s, 7'd0} + {2'd0, s, 5'd0} + {4'd0, s, 3'd0} + {6'd0, s, 1'b0} + {8'd0, s};   // s * 171
-        mul171s9 = {1'b0, p[17:9]};
-    end endfunction
-    // x 171 >> 9 as shift-adds on carry chains (the DSP blocks go to the receive path)
+    // Base-4 division by three. Each digit sees two remainder bits and
+    // two data bits, so its quotient and remainder fit in small LUTs.
+    function [3:0] div3_digit;
+        input [3:0] value;
+        begin
+            case (value)
+                4'd0:  div3_digit = {2'd0, 2'd0};
+                4'd1:  div3_digit = {2'd0, 2'd1};
+                4'd2:  div3_digit = {2'd0, 2'd2};
+                4'd3:  div3_digit = {2'd1, 2'd0};
+                4'd4:  div3_digit = {2'd1, 2'd1};
+                4'd5:  div3_digit = {2'd1, 2'd2};
+                4'd6:  div3_digit = {2'd2, 2'd0};
+                4'd7:  div3_digit = {2'd2, 2'd1};
+                4'd8:  div3_digit = {2'd2, 2'd2};
+                4'd9:  div3_digit = {2'd3, 2'd0};
+                4'd10: div3_digit = {2'd3, 2'd1};
+                4'd11: div3_digit = {2'd3, 2'd2};
+                default: div3_digit = 4'bxxxx;  // remainder is always 0..2
+            endcase
+        end
+    endfunction
+    function [9:0] mul171s9;
+        input [9:0] s;
+        reg [3:0] digit;
+        reg [9:0] quotient;
+        integer k;
+        begin
+            digit = 4'd0;
+            for (k = 4; k >= 0; k = k - 1) begin
+                digit = div3_digit({digit[1:0], s[2*k +: 2]});
+                quotient[2*k +: 2] = digit[3:2];
+            end
+            // 171/512 = 1/3 + 1/1536. Preserve the original scaling
+            // exactly: only remainder 2 with s >= 512 rounds up.
+            mul171s9 = quotient + {9'd0, s[9] && digit[1:0] == 2'd2};
+        end
+    endfunction
     always @(posedge clk) begin
         hq <= hcalc;
 `ifdef TRI_HDMI90
@@ -546,7 +579,7 @@ module lcd_out (
             sg <= {2'b0, m0[15:8]}  + {1'b0, m1[15:8], 1'b0};
             sb <= {2'b0, m0[7:0]}   + {1'b0, m1[7:0], 1'b0};
         end
-        // n+4: / 3 (x 171 >> 9 on DSP blocks), out
+        // n+4: the original x 171 >> 9 blend scaling, out
         begin : px
             reg [9:0] r8, g8, b8;
             r8 = mul171s9(sr); g8 = mul171s9(sg); b8 = mul171s9(sb);

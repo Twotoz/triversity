@@ -205,7 +205,7 @@ module jpeg_enc (
     wire [12:0] dmag = dmag_w[12:0];
     wire [3:0] dn = dmag[11] ? 4'd12 : dmag[10] ? 4'd11 : dmag[9] ? 4'd10 : dmag[8] ? 4'd9 : dmag[7] ? 4'd8 : dmag[6] ? 4'd7 :
                     dmag[5] ? 4'd6 : dmag[4] ? 4'd5 : dmag[3] ? 4'd4 : dmag[2] ? 4'd3 : dmag[1] ? 4'd2 : dmag[0] ? 4'd1 : 4'd0;
-    wire [13:0] dev = dval < 0 ? dval - 14'sd1 : dval;          // ones' complement for negatives
+    wire [11:0] dev = dval[13] ? ~dmag_w[11:0] : dmag_w[11:0];  // ones' complement for negatives
     // packer
     reg  [47:0] acc; reg [6:0] cnt; reg pad_done;               // the top cnt bits (left-aligned): the next byte is always acc[47:40];
                                                   // issue needs cnt + in-flight <= 21, + the new (<= 27) <= 48
@@ -221,11 +221,11 @@ module jpeg_enc (
     always @(*) begin
         issue = 1'b0; haddr = 10'd0; is_n = 4'd0; is_ev = 12'd0;
         if (d_run && hdr_done && room) begin
-            if (d_i == 6'd0) begin issue = 1'b1; haddr = {d_comp != 2'd0, 1'b0, 4'd0, dn}; is_n = dn; is_ev = dev[11:0]; end
+            if (d_i == 6'd0) begin issue = 1'b1; haddr = {d_comp != 2'd0, 1'b0, 4'd0, dn}; is_n = dn; is_ev = dev; end
             else if (dq == 0) begin
                 if (d_i == 6'd63) begin issue = 1'b1; haddr = {d_comp != 2'd0, 1'b1, 8'h00}; end
             end else if (d_runz > 6'd15) begin issue = 1'b1; haddr = {d_comp != 2'd0, 1'b1, 8'hf0}; end
-            else begin issue = 1'b1; haddr = {d_comp != 2'd0, 1'b1, d_runz[3:0], dn}; is_n = dn; is_ev = dev[11:0]; end
+            else begin issue = 1'b1; haddr = {d_comp != 2'd0, 1'b1, d_runz[3:0], dn}; is_n = dn; is_ev = dev; end
         end
     end
     always @(*) begin
@@ -312,8 +312,8 @@ module jpeg_enc (
                 end
                 // the symbol's bits go right below the ones waiting: its LSB at 48 - c - len
                 if (ent_put) begin
-                    a = a | ({20'd0, ent_val} << (7'd48 - c - {2'b0, ilen_code} - {3'b0, in_n}));
-                    c = c + {2'b0, ilen_code} + {3'b0, in_n};
+                    c = c + {1'b0, ilen};
+                    a = a | ({20'd0, ent_val} << (7'd48 - c));
                 end
                 // padding to a byte with ones (python Bits.flush), once fewer than 8 bits wait
                 if (os == O_PAD && c < 7'd8 && !stuff) begin

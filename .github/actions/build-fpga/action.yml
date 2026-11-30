@@ -2,7 +2,7 @@ name: Build FPGA bitstream
 description: Build a Tang Nano 20K variant with a pinned toolchain and optional exact placement.
 inputs:
   variant:
-    description: lcd, lcd-dvr, hdmi, hdmi-dvr, hdmi90, lcd-debug or hdmi-debug (the standard builds)
+    description: lcd, lcd-dvr, lcd-tridvr, hdmi, hdmi-dvr, hdmi90, lcd-debug or hdmi-debug
     required: true
   placement:
     description: Exact seed or seed:beta. Empty - the one in fpga/placements.txt first, then the build script's list.
@@ -27,7 +27,7 @@ runs:
         PLACEMENT: ${{ inputs.placement }}
         PNR_TIMEOUT: ${{ inputs.pnr-timeout }}
       run: |
-        export NODVR=0 HDMI=0 HDMI90=0 LCDBUF=0 DEBUG=0
+        export NODVR=0 HDMI=0 HDMI90=0 LCDBUF=0 DEBUG=0 TRIDVR=0 NOC=0
         suffix=""
         # the placement that routed last (fpga/placements.txt) first, then the fallback list
         if [ -z "$PLACEMENT" ]; then
@@ -44,15 +44,17 @@ runs:
         # LCD: the buffered LCD (~3 ms), no DVR; LCD-DVR: the LCD line by line with
         # the HQ DVR and the compact 7-segment OSD (hq_ui.v: the full menu does not
         # fit next to the DVR); HDMI: no DVR; HDMI-DVR: as LCD-DVR on HDMI;
-        # HDMI90: 90 Hz, field buffer. The DVR builds and HDMI90 fuse two C5s (NOC,
-        # Diversity A+B): with C's tracking combiner branch they pass the utilisation limit.
+        # LCD-TRIDVR: the same compact OSD with three receivers, for test builds.
+        # LCD-DVR and HDMI-DVR use Diversity (A+B) to make room for the DVR.
+        # HDMI90: 90 Hz, field buffer.
         # LCD-DEBUG: the LCD line by line (the buffered one and the log do not fit).
         case "$VARIANT" in
           lcd) NODVR=1; [ "$DEBUG" = 1 ] || LCDBUF=1; source=triversity.fs; asset=triversity_lcd.fs ;;
-          lcd-dvr) export TRIDVR=1 NOC=1; source=triversity_dvr.fs; asset=triversity_lcd_dvr.fs ;;
+          lcd-dvr) TRIDVR=1 NOC=1; source=triversity_dvr.fs; asset=triversity_lcd_dvr.fs ;;
+          lcd-tridvr) TRIDVR=1; source=triversity_dvr.fs; asset=triversity_lcd_tridvr.fs ;;
           hdmi) HDMI=1; NODVR=1; source=triversity_hdmi.fs ;;
-          hdmi-dvr) HDMI=1; export TRIDVR=1 NOC=1; source=triversity_dvr_hdmi.fs; asset=triversity_hdmi_dvr.fs ;;
-          hdmi90) HDMI90=1; export NOC=1; source=triversity_hdmi90.fs ;;
+          hdmi-dvr) HDMI=1; TRIDVR=1 NOC=1; source=triversity_dvr_hdmi.fs; asset=triversity_hdmi_dvr.fs ;;
+          hdmi90) HDMI90=1; source=triversity_hdmi90.fs ;;
           *) printf 'Unknown FPGA variant: %s\n' "$VARIANT" >&2; exit 2 ;;
         esac
         asset=${asset:-$source}; asset=${asset%.fs}$suffix.fs

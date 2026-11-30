@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="560" viewBox="0 0 880 560" role="img" aria-labelledby="title desc">
+  <title id="title">Triversity FPGA build comparison</title>
+  <desc id="desc">Eight Tang Nano 20K builds compared by output, receiver fusion, menu, recording, buffering and USB status. LCD-TRIDVR combines three receivers with recording and the compact menu.</desc>
+  <rect x="0.5" y="0.5" width="879" height="559" rx="22" fill="#101820" stroke="#2b3a48"/>
+  <g font-family="system-ui, -apple-system, Segoe UI, sans-serif" fill="#edf4f8">
+    <text x="30" y="48" font-size="28" font-weight="700">FPGA bitstreams</text>
+    <text x="30" y="75" font-size="15" fill="#adc1ce">Tang Nano 20K · NTSC / PAL colour and Rescue PLL on every build</text>
+    <path d="M30 93h820" stroke="#334451"/>
+    <g font-size="13" font-weight="650" fill="#adc1ce" letter-spacing="0.5">
+      <text x="42" y="119">BUILD</text><text x="244" y="119">OUTPUT</text>
+      <text x="385" y="119">FUSION</text><text x="499" y="119">MENU</text>
+      <text x="641" y="119" text-anchor="middle">DVR</text>
+      <text x="725" y="119" text-anchor="middle">BUFFER</text>
+      <text x="809" y="119" text-anchor="middle">USB LOG</text>
+    </g>
+    <rect x="30" y="133" width="820" height="40" rx="7" fill="#19252f"/>
+    <text x="42" y="160" font-size="17" font-weight="700" fill="#edf4f8">LCD</text>
+    <text x="244" y="160" font-size="16">LCD</text>
+    <text x="385" y="160" font-size="16" fill="#a3eee1">3 C5s</text>
+    <text x="499" y="160" font-size="16">Full</text>
+    <path d="M637 153h8" stroke="#7c91a1" stroke-width="1.5" stroke-linecap="round"/>
+    <circle cx="725" cy="153" r="11" fill="#224941"/><path d="M721 153l3 3 5-6" fill="none" stroke="#a3eee1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M805 153h8" stroke="#7c91a1" stroke-width="1.5" stroke-linecap="round"/>
+    <rect x="30" y="179" width="820" height="40" rx="7" fill="#141e27"/>
+    <text x="42" y="206" font-size="17" font-weight="700" fill="#edf4f8">LCD-DVR</text>
+    <text x="244" y="206" font-size="16">LCD</text>
+    <text x="385" y="206" font-size="16" fill="#c9d6df">2 C5s</text>
+    <text x="499" y="206" font-size="16">Compact</text>
+    <circle cx="641" cy="199" r="11" fill="#224941"/><path d="M637 199l3 3 5-6" fill="none" stroke="#a3eee1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M721 199h8" stroke="#7c91a1" stroke-width="1.5" stroke-linecap="round"/>
+    <path d="M805 199h8" stroke="#7c91a1" stroke-width="1.5" stroke-linecap="round"/>
+    <rect x="30" y="225" width="820" height="40" rx="7" fill="#153739" stroke="#388481"/>
+    <text x="42" y="252" font-size="17" font-weight="700" fill="#a3eee1">LCD-TRIDVR</text>
+    <text x="168" y="252" font-size="12" font-weight="700" fill="#90c8c0">CI / LOCAL</text>
+    <text x="244" y="252" font-size="16">LCD</text>
+    <text x="385" y="252" font-size="16" fill="#a3eee1">3 C5s</text>
+    <text x="499" y="252" font-size="16">Compact</text>
+    <circle cx="641" cy="245" r="11" fill="#224941"/><path d="M637 245l3 3 5-6" fill="none" stroke="#a3eee1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M721 245h8" stroke="#7c91a1" stroke-width="1.5" stroke-linecap="round"/>
+    <path d="M805 245h8" stroke="#7c91a1" stroke-width="1.5" stroke-linecap="round"/>
+    <rect x="30" y="271" width="820" height="40" rx="7" fill="#141e27"/>
+    <text x="42" y="298" font-size="17" font-weight="700" fill="#edf4f8">HDMI</text>
+    <text x="244" y="298" font-size="16">HDMI</text>
+    <text x="385" y="298" font-size="16" fill="#a3eee1">3 C5s</text>
+    <text x="499" y="298" font-size="16">Full</text>
+    <path d="M637 291h8" stroke="#7c91a1" stroke-width="1.5" stroke-linecap="round"/>
+    <path d="M721 291h8" stroke="#7c91a1" stroke-width="1.5" stroke-linecap="round"/>
+    <path d="M805 291h8" stroke="#7c91a1" stroke-width="1.5" stroke-linecap="round"/>
+    <rect x="30" y="317" width="820" height="40" rx="7" fill="#19252f"/>
+    <text x="42" y="344" font-size="17" font-weight="700" fill="#edf4f8">HDMI-DVR</text>
+    <text x="244" y="344" font-size="16">HDMI</text>
+    <text x="385" y="344" font-size="16" fill="#c9d6df">2 C5s</text>
+    <text x="499" y="344" font-size="16">Compact</text>
+    <circle cx="641" cy="337" r="11" fill="#224941"/><path d="M637 337l3 3 5-6" fill="none" stroke="#a3eee1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M721 337h8" stroke="#7c91a1" stroke-width="1.5" stroke-linecap="round"/>
+    <path d="M805 337h8" stroke="#7c91a1" stroke-width="1.5" stroke-linecap="round"/>
+    <rect x="30" y="363" width="820" height="40" rx="7" fill="#141e27"/>
+    <text x="42" y="390" font-size="17" font-weight="700" fill="#edf4f8">HDMI90</text>
+    <text x="244" y="390" font-size="16">HDMI 90 Hz</text>
+    <text x="385" y="390" font-size="16" fill="#a3eee1">3 C5s</text>
+    <text x="499" y="390" font-size="16">Full</text>
+    <path d="M637 383h8" stroke="#7c91a1" stroke-width="1.5" stroke-linecap="round"/>
+    <circle cx="725" cy="383" r="11" fill="#224941"/><path d="M721 383l3 3 5-6" fill="none" stroke="#a3eee1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M805 383h8" stroke="#7c91a1" stroke-width="1.5" stroke-linecap="round"/>
+    <rect x="30" y="409" width="820" height="40" rx="7" fill="#19252f"/>
+    <text x="42" y="436" font-size="17" font-weight="700" fill="#edf4f8">LCD-DEBUG</text>
+    <text x="244" y="436" font-size="16">LCD</text>
+    <text x="385" y="436" font-size="16" fill="#a3eee1">3 C5s</text>
+    <text x="499" y="436" font-size="16">Full</text>
+    <path d="M637 429h8" stroke="#7c91a1" stroke-width="1.5" stroke-linecap="round"/>
+    <path d="M721 429h8" stroke="#7c91a1" stroke-width="1.5" stroke-linecap="round"/>
+    <circle cx="809" cy="429" r="11" fill="#224941"/><path d="M805 429l3 3 5-6" fill="none" stroke="#a3eee1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="30" y="455" width="820" height="40" rx="7" fill="#141e27"/>
+    <text x="42" y="482" font-size="17" font-weight="700" fill="#edf4f8">HDMI-DEBUG</text>
+    <text x="244" y="482" font-size="16">HDMI</text>
+    <text x="385" y="482" font-size="16" fill="#a3eee1">3 C5s</text>
+    <text x="499" y="482" font-size="16">Full</text>
+    <path d="M637 475h8" stroke="#7c91a1" stroke-width="1.5" stroke-linecap="round"/>
+    <path d="M721 475h8" stroke="#7c91a1" stroke-width="1.5" stroke-linecap="round"/>
+    <circle cx="809" cy="475" r="11" fill="#224941"/><path d="M805 475l3 3 5-6" fill="none" stroke="#a3eee1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="31" y="531" font-size="14" fill="#adc1ce">LCD-TRIDVR is a test build. HDMI90 is opt-in for releases.</text>
+  </g>
+</svg>

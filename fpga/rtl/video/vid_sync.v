@@ -138,9 +138,11 @@ module vid_sync (
     reg field_armed, field_parity;
     wire [19:0] period = pal ? PAL_PERIOD : NTSC_PERIOD;
     wire [19:0] tracked_period = period + {{11{field_rate[8]}}, field_rate};
-    wire signed [9:0] field_error = field_age[9:0] - tracked_period[9:0];
+    // The full difference serves both edges of the tracking window. Its
+    // low ten bits are the same wrapped phase error used by the rate loop.
+    wire signed [20:0] field_delta = $signed({1'b0, field_age}) - $signed({1'b0, tracked_period});
+    wire signed [9:0] field_error = field_delta[9:0];
     wire signed [9:0] next_rate = $signed({field_rate[8], field_rate}) + (field_error >>> 3);
-    wire [19:0] other_period = pal ? NTSC_PERIOD : PAL_PERIOD;
     wire [11:0] half_ht = HT >> 1;
     wire half_edge = hc_cross >= half_ht - 12'd128 && hc_cross <= half_ht + 12'd128;
     wire line_edge = hc_cross <= 12'd128 || hc_cross >= HT - 12'd128;
@@ -150,18 +152,20 @@ module vid_sync (
     // pulses at half-line spacing identify a serrated vertical train.
     wire serrated = broad && broad_gap >= 12'd1100 && broad_gap <= 12'd1440;
     wire raw_start = serrated && raw_age >= 20'd500000;
-    wire other_interval = raw_start && raw_age >= other_period - V_FORMAT_WINDOW &&
-                          raw_age <= other_period + V_FORMAT_WINDOW;
+    wire ntsc_interval = raw_age >= NTSC_PERIOD - V_FORMAT_WINDOW && raw_age <= NTSC_PERIOD + V_FORMAT_WINDOW;
+    wire pal_interval = raw_age >= PAL_PERIOD - V_FORMAT_WINDOW && raw_age <= PAL_PERIOD + V_FORMAT_WINDOW;
+    wire other_interval = raw_start && (pal ? ntsc_interval : pal_interval);
     wire standard_change = other_interval && other_count == 2'd2;
-    wire in_field = field_age >= tracked_period - V_TRACK_WINDOW && field_age <= tracked_period + V_TRACK_WINDOW;
+    localparam signed [20:0] TRACK_LIMIT = {1'b0, V_TRACK_WINDOW};
+    wire in_field = field_delta >= -TRACK_LIMIT && field_delta <= TRACK_LIMIT;
     // An off-grid candidate can establish a fresh anchor after a long loss
     // without itself changing the video standard.
-    wire same_interval = raw_age >= period - V_FORMAT_WINDOW && raw_age <= period + V_FORMAT_WINDOW;
+    wire same_interval = pal ? pal_interval : ntsc_interval;
     wire reanchor = standard_change || (raw_start && (!field_armed || (missed_fields == 5'd31 && same_interval)));
     wire field_accept = (field_armed && in_field && (v_candidate || raw_start)) || reanchor;
     // If the expected serration is lost, keep the same picture origin. The
     // following serrations must not move the top of the displayed field.
-    wire field_coast = field_age >= tracked_period + V_TRACK_WINDOW && !field_accept;
+    wire field_coast = field_delta >= TRACK_LIMIT && !field_accept;
     wire field_event = field_accept || field_coast;
 `ifdef TRI_IQTRACE
     reg [7:0] trace_real, trace_predicted;
@@ -292,6 +296,9 @@ module vid_sync (
     // ---- quality window ---------------------------------------------------------------
     reg  [22:0] qtim; reg [15:0] qcnt;
     wire        dv_bit = (16'd26112 >> (dv_n - 5'd1)) & 16'd1;
+    wire [9:0]  dividend = {dv_rem[8:0], dv_bit};
+    wire [10:0] div_diff = {1'b0, dividend} - {2'b0, dv_den};
+    wire        div_bit = !div_diff[10];
 
     wire signed [12:0] e = (hc_cross > (HT >> 1)) ? $signed({1'b0, hc_cross}) - $signed({1'b0, HT}) : $signed({1'b0, hc_cross});
     wire inwin = e >= -13'sd40 && e <= 13'sd40;
@@ -485,13 +492,8 @@ module vid_sync (
                 dv_den <= (porch > tip + 9'd8) ? porch - tip : 9'd8;
                 dv_q <= 16'd0; dv_rem <= 10'd0; dv_n <= 5'd16; dv_run <= 1'b1;
             end else if (dv_run) begin
-                if ({dv_rem[8:0], dv_bit} >= {1'b0, dv_den}) begin
-                    dv_rem <= {dv_rem[8:0], dv_bit} - {1'b0, dv_den};
-                    dv_q <= {dv_q[14:0], 1'b1};
-                end else begin
-                    dv_rem <= {dv_rem[8:0], dv_bit};
-                    dv_q <= {dv_q[14:0], 1'b0};
-                end
+                dv_rem <= div_bit ? div_diff[9:0] : dividend;
+                dv_q <= {dv_q[14:0], div_bit};
                 dv_n <= dv_n - 5'd1;
                 if (dv_n == 5'd1) dv_run <= 1'b0;
             end else k8 <= dv_q;
@@ -572,6 +574,7 @@ module vid_sync (
     // ---- aspect signalling ----------------------------------------------------------
     wire [8:0]  athr = porch + (porch - tip);            // ~ +40 IRE
     wire        ahi  = y > athr;
+    // Decode only after the entire packet has shifted in, with its first bit at bit 0.
     reg  [76:0] wsr;                                     // WSS elements, 200 ns each
     reg  [6:0]  we_n;                                    // next WSS element
     reg  [21:0] cgs;                                     // CGMS: start 1, start 0, 14 data bits, 6 CRC bits
@@ -628,7 +631,7 @@ module vid_sync (
                     begin f_code <= 1'b1; f_wide <= cgs[2]; end
             end
             // WSS: 77 elements from 11.0 us
-            if (ws_line && we_n != 7'd77 && hc == we_at) begin wsr[we_n] <= ahi; we_n <= we_n + 7'd1; end
+            if (ws_line && we_n != 7'd77 && hc == we_at) begin wsr <= {ahi, wsr[76:1]}; we_n <= we_n + 7'd1; end
             if (ws_line && we_n == 7'd77 && hc == 12'd1100) begin
                 we_n <= 7'd78;
                 if (ws_ok) begin f_code <= 1'b1; f_wide <= g1 == 4'b1110; end

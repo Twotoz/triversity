@@ -12,7 +12,7 @@ on:
         description: Bitstream to build
         type: choice
         default: lcd
-        options: [lcd, lcd-dvr, hdmi, hdmi-dvr, hdmi90, lcd-debug, hdmi-debug]
+        options: [lcd, lcd-dvr, lcd-tridvr, hdmi, hdmi-dvr, hdmi90, lcd-debug, hdmi-debug]
       placement:
         description: Exact placement (e.g. 3:0.8), empty for automatic
         type: string

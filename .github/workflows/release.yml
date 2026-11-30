@@ -58,6 +58,8 @@ jobs:
         with:
           variant: ${{ matrix.variant }}
           placement: ${{ matrix.variant == 'hdmi90' && inputs.hdmi90_placement || '' }}
+          # Leave time for fallback placements within the 90-minute LCD job.
+          pnr-timeout: ${{ matrix.variant == 'lcd' && '20m' || '' }}
           artifact: fpga-${{ matrix.variant }}
 
   publish:

@@ -37,6 +37,10 @@ if [ "${LCDBUF:-0}" = 1 ]; then
   # the frame lock tipped it over the utilisation limit (no legal placement on any
   # seed): DSP inference moves a few multipliers out of the LUTs (78 LUT4 fewer)
   SYNTH_OPTS="${SYNTH_OPTS-}"
+  # and the aspect maps arithmetically (HMAPCALC): the Stretch table was 337 LUT4
+  # in logic (LCD at the limit: on some commits no legal placement on any seed);
+  # Stretch shows full width
+  DEF="$DEF -DTRI_HMAPCALC"
 fi
 # HDMI90=1: HDMI at ~90 Hz from a field buffer in the SDRAM (no HQ DVR) -> triversity_hdmi90.fs
 [ "${HDMI90:-0}" = 1 ] && { DEF="-DTRI_HDMI -DTRI_HDMI90 -DTRI_HMAPCALC"; HDMI=1; }

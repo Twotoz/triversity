@@ -114,27 +114,24 @@ module tb_osd;
         shot;                                                        // 0 start-up screen
         locked = 0; u_menu.boot_ms = 12'd1500; shot; locked = 1;      // 1 after 1 s without C5 C: its dot red
         u_menu.boot = 1'b0; repeat (20) @(posedge clk);              // (it would end after 1 s with video)
-        press(5'b00010);                                             // open
-        press(5'b00100); press(5'b00100); press(5'b00100); press(5'b00010);   // Record: on
-        dvr_state = 2'd2; repeat (20) @(posedge clk); u_menu.rm_t = 4'd0; u_menu.rm_o = 4'd1; u_menu.rs_t = 3'd2; u_menu.rs_o = 4'd3; u_menu.sec_ms = 10'd0;
-        press(5'b00001); press(5'b00001); press(5'b00001);           // back to Channel
-        shot;                                                        // 0 menu
-        press(5'b00010); shot;                                       // 1 editing the channel
-        press(5'b00010); press(5'b00100);                            // done; Mode
-        press(5'b00010); press(5'b00100); shot;                      // 2 editing the mode: Diversity
-        press(5'b00001); press(5'b00010); press(5'b00100);           // Triversity, done; Scan
+        press(5'd2); shot;                                           // 2 open, channel preview
+        press(5'd2); press(5'd2); shot;                               // 3 channel edit
+        press(5'd2); press(5'd4); press(5'd2); press(5'd4); shot;       // 4 mode edit, Diversity
+        press(5'd1); press(5'd2); press(5'd4);                       // Triversity, done; Scan
         u_menu.scanning = 1'b1; u_menu.scan_ch = 6'd22; u_menu.scan_ms = 10'd0; u_menu.orig_ch = 6'd8;
-        shot;                                                        // 3 scanning
+        shot;                                                        // 5 scanning
         u_menu.scanning = 1'b0;
-        press(5'b00100); press(5'b00100); press(5'b00010); shot;     // 4 receivers
-        press(5'b00010); press(5'b00100); press(5'b00100); press(5'b00010);   // Back, (Signal,) Settings
-        press(5'b00100); press(5'b00100); shot;                      // 5 settings, Aspect
-        press(5'b00010); press(5'b00100); shot;                      // 6 editing Aspect: Stretch
-        press(5'b00010);                                             // done
-        u_menu.direct_model = 2'd1; repeat (20) @(posedge clk); shot;   // 7 Direct Gain: Ultra (experimental)
+        press(5'd17); press(5'd4); press(5'd2); shot;                 // 6 receivers
+        press(5'd17); repeat (2) press(5'd4); press(5'd2);             // Record
+        press(5'd2);
+        dvr_state = 2'd2; repeat (20) @(posedge clk); u_menu.rm_t = 4'd0; u_menu.rm_o = 4'd1; u_menu.rs_t = 3'd2; u_menu.rs_o = 4'd3; u_menu.sec_ms = 10'd0;
+        shot;                                                        // 7 recording
+        press(5'd17); press(5'd4); press(5'd2); shot;                 // 8 display
+        press(5'd2); press(5'd4); shot;                               // 9 aspect edit, Stretch
+        press(5'd2); press(5'd17); press(5'd4); press(5'd2);           // System
+        u_menu.direct_model = 2'd1; repeat (20) @(posedge clk); shot;  // 10 system, Ultra
         u_menu.direct_model = 2'd0;
-        press(5'b00100); press(5'b00100); press(5'b00100); press(5'b00100); press(5'b00010);   // Back
-        press(5'b00001); press(5'b00010); press(5'b00010); press(5'b00010); shot;   // 8 Signal page, Keep lock off and on again
+        press(5'd17); repeat (3) press(5'd1); press(5'd2); shot;       // 11 signal
         press(5'b10010); shot;                                       // 9 closed: live view
         press(5'b00001); shot;                                       // 10 next channel (pill lit)
         locked = 0; repeat (20000) @(posedge clk); shot;             // 11 no signal

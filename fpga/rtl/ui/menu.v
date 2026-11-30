@@ -84,8 +84,8 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
                      F_SCANV = 9, F_RECV = 10, F_RXCNT = 11, F_RXROW = 12, F_GAINV = 13, F_AFCV = 14, F_BRIGHTV = 15,
                      F_CALV = 16, F_EDL = 17, F_EDR = 18, F_MODEV = 19,
                      F_ASPV = 20, F_LOGOV = 21, F_LOGO = 22, F_KLOCKV = 23, F_ASYNCV = 24, F_NFILTV = 25, F_HZ90V = 26,
-                     F_BOOTBLD = 27, F_BOOTVER = 28, F_BOOTRX = 29, F_BOOTSD = 30, F_NATIVEV = 31, F_QUICK_TITLE = 32, F_QUICK_VALUE = 33, F_ROW_L = 34, F_ROW_R = 35;    // gen_osd.py FIELDS
-    localparam [4:0] ITEM0 = 5'd7;
+                     F_BOOTBLD = 27, F_BOOTVER = 28, F_BOOTRX = 29, F_BOOTSD = 30, F_NATIVEV = 31, F_ROW_L = 32, F_ROW_R = 33;    // gen_osd.py FIELDS
+    localparam [4:0] ITEM0 = 5'd6;
     // ---- slow clock ---------------------------------------------------------------
     localparam MS = CLK_HZ / 1000;
     reg [15:0] mscnt; reg ms;
@@ -200,11 +200,14 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
     wire       back = b[0] && b[3], hold = b[1] && b[3];
     wire [5:0] ch_next = channel == 6'd47 ? 6'd0 : channel + 6'd1;
     wire [5:0] ch_prev = channel == 6'd0 ? 6'd47 : channel - 6'd1;
-    wire [3:0] n_items = page == 3'd2 ? 4'd1 : page == 3'd4 ? 4'd5 : page == 3'd1 ? 4'd8 : 4'd7;
+    localparam [2:0] ROOT = 0, TUNE = 1, RECEIVERS = 2, SIGNAL = 3,
+                     RECORD = 4, DISPLAY = 5, SYSTEM = 6, EXIT = 7;
+    wire [2:0] last_item = page == ROOT ? 3'd6 : page == SIGNAL ? 3'd4 :
+        page == RECEIVERS ? 3'd0 : page == RECORD ? 3'd1 : 3'd3;
     always @(posedge clk) begin
         if (rst) begin
             // Signal defaults (board 2026-11-26): Keep lock, Adaptive sync, Noise filter on
-            open <= 1'b0; edit <= 1'b0; page <= 3'd1; klock <= 1'b1; async_on <= 1'b1; nfilt <= 1'b1; cursor <= 3'd0; bright <= 3'd7; hz90_r <= 2'd0; aspect <= 2'd3; logo <= 1'b1; dvr <= 1'b0; lg <= 1'b0; mode <= 2'd2; channel <= 6'd8;
+            open <= 1'b0; edit <= 1'b0; page <= ROOT; klock <= 1'b1; async_on <= 1'b1; nfilt <= 1'b1; cursor <= 3'd0; bright <= 3'd7; hz90_r <= 2'd0; aspect <= 2'd3; logo <= 1'b1; dvr <= 1'b0; lg <= 1'b0; mode <= 2'd2; channel <= 6'd8;
             link_on <= 1'b0; g_set <= 1'b0; a_set <= 1'b0; s_set <= 1'b0; g_loaded <= 1'b0; menu_prev <= {2'd2, 2'd3, 4'b1111, H90 ? 3'd0 : 3'd7}; direct_model <= 2'd0; native_requested <= 1'b0; owner_set <= 1'b0; afc <= 1'b1; f_seq <= 8'd0;
             scanning <= 1'b0; toast_ms <= 11'd0; cal_ms <= 12'd0; sec_ms <= 10'd0; rm_t <= 4'd0; rm_o <= 4'd0; rs_t <= 3'd0; rs_o <= 4'd0;
             boot <= 1'b1; boot_ms <= 12'd0; bskip <= 1'b0;
@@ -271,51 +274,46 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
             else if (ev) begin
                 link_on <= 1'b1;
                 if (!open) begin
-                    if (sel) begin open <= 1'b1; page <= 3'd1; cursor <= 3'd0; edit <= 1'b0; end
+                    if (sel) begin open <= 1'b1; page <= ROOT; cursor <= 3'd0; edit <= 1'b0; end
                     else if (up && !scanning) begin channel <= ch_next; toast_ms <= 11'd2000; end
                     else if (dn && !scanning) begin channel <= ch_prev; toast_ms <= 11'd2000; end
                 end else if (hold) begin open <= 1'b0; edit <= 1'b0; end
-                else if (back) begin
+                else if (back || (sel && !edit && page != ROOT && cursor == last_item)) begin
                     if (edit) edit <= 1'b0;
-                    else if (page == 3'd1) open <= 1'b0;
-                    else begin
-                        page <= 3'd1;
-                        cursor <= page == 3'd2 ? 3'd4 : page == 3'd4 ? 3'd5 : 3'd6;
-                    end
-                end else if (edit) begin                                   // change the value live
+                    else if (page == ROOT) open <= 1'b0;
+                    else begin page <= ROOT; cursor <= page - 3'd1; end
+                end else if (edit) begin
                     if (sel) edit <= 1'b0;
-                    else if (page == 3'd1 && cursor == 3'd0) channel <= up ? ch_next : dn ? ch_prev : channel;
-                    else if (page == 3'd1) begin
-                        if (up) mode <= mode == 2'd2 ? 2'd0 : mode + 2'd1;
-                        if (dn) mode <= mode == 2'd0 ? 2'd2 : mode - 2'd1;
-                    end
-                    else if (cursor == 3'd0) begin
-                        if (up) direct_model <= direct_model == 2'd2 ? 2'd0 : direct_model + 2'd1;   // Level, Ultra, RSSI
+                    else if (page == TUNE) begin
+                        if (cursor == 3'd0) channel <= up ? ch_next : dn ? ch_prev : channel;
+                        else begin
+                            if (up) mode <= mode == 2'd2 ? 2'd0 : mode + 2'd1;
+                            if (dn) mode <= mode == 2'd0 ? 2'd2 : mode - 2'd1;
+                        end
+                    end else if (page == SYSTEM) begin
+                        if (up) direct_model <= direct_model == 2'd2 ? 2'd0 : direct_model + 2'd1;
                         if (dn) direct_model <= direct_model == 2'd0 ? 2'd2 : direct_model - 2'd1;
                         owner_set <= 1'b0; g_set <= 1'b1;
-                    end else if (cursor == 3'd2) begin
+                    end else if (cursor == 3'd0) begin
                         if (up) aspect <= aspect + 2'd1;
                         if (dn) aspect <= aspect - 2'd1;
                     end else begin
                         if (up && bright != 3'd7) bright <= bright + 3'd1;
                         if (dn && bright != 3'd0) bright <= bright - 3'd1;
                     end
-                end else if (up) cursor <= cursor == 3'd0 ? n_items - 3'd1 : cursor - 3'd1;
-                else if (dn) cursor <= cursor == n_items - 3'd1 ? 3'd0 : cursor + 3'd1;
+                end else if (up) cursor <= cursor == 3'd0 ? last_item : cursor - 3'd1;
+                else if (dn) cursor <= cursor == last_item ? 3'd0 : cursor + 3'd1;
                 else if (sel) case (page)
-                    3'd1: case (cursor)
+                    ROOT: if (cursor == EXIT - 3'd1) open <= 1'b0;
+                          else begin page <= cursor + 3'd1; cursor <= 3'd0; end
+                    TUNE: case (cursor)
                         3'd0: if (!scanning) edit <= 1'b1;
                         3'd1: edit <= 1'b1;
                         3'd2: if (scanning) begin scanning <= 1'b0; channel <= orig_ch; end
                               else begin scanning <= 1'b1; scan_ch <= 6'd0; channel <= 6'd0; orig_ch <= channel; best_q <= 16'd0; scan_ms <= 10'd0; end
-                        3'd3: if (HAS_DVR != 0) begin dvr <= !dvr && !lg; lg <= !lg || dvr; end   // Off -> On -> Log -> Off
-                        3'd4: begin page <= 3'd2; cursor <= 3'd0; end
-                        3'd5: begin page <= 3'd4; cursor <= 3'd0; end
-                        3'd6: begin page <= 3'd3; cursor <= 3'd0; end
-                        default: begin open <= 1'b0; edit <= 1'b0; end      // Exit
+                        default: ;
                     endcase
-                    3'd2: begin page <= 3'd1; cursor <= 3'd4; end
-                    3'd4: case (cursor)
+                    SIGNAL: case (cursor)
                         3'd0: klock <= ~klock;
                         3'd1: async_on <= ~async_on;
                         3'd2: nfilt <= ~nfilt;
@@ -323,18 +321,23 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
                             native_requested <= ~(owner_set ? native_requested : |native_applied);
                             owner_set <= 1'b1; g_set <= 1'b1;
                         end
-                        default: begin page <= 3'd1; cursor <= 3'd5; end
+                        default: ;
                     endcase
-                    default: case (cursor)
-                        3'd0: if (!native_value) edit <= 1'b1;
-                        3'd2: edit <= 1'b1;
-                        3'd4: if (H90) hz90_r <= {1'b0, ~hz90_r[0]};   // Free <-> Camera (Smooth is not in the build)
+                    RECORD: if (HAS_DVR != 0) begin dvr <= !dvr && !lg; lg <= !lg || dvr; end
+                    DISPLAY: case (cursor)
+                        3'd0: edit <= 1'b1;
+                        3'd1: logo <= ~logo;
+                        3'd2: if (H90) hz90_r <= {1'b0, ~hz90_r[0]};
                               else edit <= 1'b1;
-                        3'd1: begin afc <= ~afc; a_set <= 1'b1; end
-                        3'd3: logo <= ~logo;
-                        3'd5: if (!native_value) begin f_seq <= f_seq + 8'd1; cal_ms <= 12'd3000; end
-                        default: begin page <= 3'd1; cursor <= 3'd6; end
+                        default: ;
                     endcase
+                    SYSTEM: case (cursor)
+                        3'd0: if (!native_value) edit <= 1'b1;
+                        3'd1: begin afc <= ~afc; a_set <= 1'b1; end
+                        3'd2: if (!native_value) begin f_seq <= f_seq + 8'd1; cal_ms <= 12'd3000; end
+                        default: ;
+                    endcase
+                    default: ;
                 endcase
             end
         end
@@ -354,10 +357,11 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
 `include "osd_pages.vh"
     reg [10:0] ra; reg [6:0] rc; reg [4:0] rr;      // cell address, column, row
     reg [11:0] template_addr, status_addr, chrome_addr;
-    wire [2:0] pg = open ? page : 3'd0;
-    wire [2:0] root_cursor = page == 3'd2 ? 3'd4 : page == 3'd3 ? 3'd6 : page == 3'd4 ? 3'd5 : cursor;
-    wire [2:0] pane = pg != 3'd1 ? pg :
-        cursor == 3'd4 ? 3'd2 : cursor == 3'd5 ? 3'd4 : cursor == 3'd6 ? 3'd3 : 3'd1;
+    wire [2:0] root_cursor = page == ROOT ? cursor : page - 3'd1;
+    wire [2:0] pane = root_cursor + 3'd1;
+    wire [16:0] extent = pane_extent(pane);
+    reg [4:0] pane_bottom;
+    reg last_open;
     reg [2:0] last_page, slide_shift, scan_shift;
     reg slide_from_right, scan_from_right;
     reg [4:0] slide_ms;
@@ -365,11 +369,11 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
     // navigation column is stationary and no second cell buffer is needed.
     always @(posedge clk) begin
         if (rst || SLIDE_STEP_MS == 0) begin
-            last_page <= 3'd0; slide_shift <= 3'd0; slide_ms <= 5'd0; slide_from_right <= 1'b0;
-        end else if (pg != last_page) begin
-            slide_shift <= pg == 3'd0 ? 3'd0 : 3'd6;
-            slide_from_right <= last_page == 3'd0 || pg != 3'd1;
-            slide_ms <= 5'd0; last_page <= pg;
+            last_open <= 1'b0; last_page <= ROOT; slide_shift <= 3'd0; slide_ms <= 5'd0; slide_from_right <= 1'b0;
+        end else if (open != last_open || page != last_page) begin
+            slide_shift <= open ? 3'd6 : 3'd0;
+            slide_from_right <= !last_open || page != ROOT;
+            slide_ms <= 5'd0; last_open <= open; last_page <= page;
         end else if (ms && slide_shift != 3'd0) begin
             if (slide_ms == SLIDE_STEP_MS - 1) begin
                 slide_shift <= slide_shift == 3'd6 ? 3'd4 : slide_shift - 3'd1;
@@ -389,7 +393,7 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
     wire shell_cell = template_kind == TEMPLATE_MENU &&
         rr >= PANEL_TOP && rr <= PANEL_BOTTOM && rc >= STATUS_LEFT && rc <= SHELL_RIGHT;
     wire template_cell =
-        template_kind == TEMPLATE_MENU ? rr >= PANE_TOP && rr <= PANE_BOTTOM && rc >= PANEL_LEFT && rc <= PANEL_RIGHT :
+        template_kind == TEMPLATE_MENU ? rr >= PANE_TOP && rr <= pane_bottom && rc >= PANEL_LEFT && rc <= PANEL_RIGHT :
         template_kind == TEMPLATE_BOOT ? rr >= BOOT_TOP && rr <= BOOT_BOTTOM && rc >= BOOT_LEFT && rc <= BOOT_RIGHT :
         (rr == LIVE_ROW_0 || rr == LIVE_ROW_1 || rr == LIVE_ROW_2) && rc >= LIVE_LEFT && rc <= LIVE_RIGHT;
     wire pane_surface = shell_cell && rc >= PANEL_LEFT && rc <= PANEL_RIGHT;
@@ -399,7 +403,7 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
     wire panel_gap = slide_panel && (scan_from_right ?
         rc < PANEL_LEFT + {4'd0, scan_shift} : rc > PANEL_RIGHT - {4'd0, scan_shift});
     wire [11:0] pane_addr = scan_from_right ? template_addr - shift : template_addr + shift;
-    reg [17:0] tw_t; reg tw_sel, tw_menu, tw_nav, tw_gap, tw_chrome, tw_nav_surface, tw_pane_surface; reg [10:0] wa1; reg [4:0] rr1;
+    reg [17:0] tw_t; reg tw_sel, tw_menu, tw_nav, tw_gap, tw_chrome, tw_nav_surface, tw_pane_surface, tw_banner; reg [10:0] wa1; reg [4:0] rr1;
     wire [17:0] tw = tw_sel ? 18'd0 : tw_gap ? 18'h30020 : tw_t;    // mask outside the stored rectangles after the BRAM read
     reg [15:0] fq;
     always @(posedge clk) begin
@@ -407,10 +411,9 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
             ra <= 11'd0; rc <= 7'd0; rr <= 5'd0;
             status_addr <= TMPL_STATUS; chrome_addr <= TMPL_CHROME;
             scan_shift <= slide_shift; scan_from_right <= slide_from_right;
-            template_kind <= boot ? TEMPLATE_BOOT : pg == 3'd0 ? TEMPLATE_LIVE : TEMPLATE_MENU;
-            template_addr <= boot ? TMPL_BOOT : pane == 3'd1 ? TMPL_FIRST_MENU :
-                             pane == 3'd2 ? TMPL_RECEIVERS : pane == 3'd3 ? TMPL_SETTINGS :
-                             pane == 3'd4 ? TMPL_SIGNAL : 12'd0;
+            template_kind <= boot ? TEMPLATE_BOOT : open ? TEMPLATE_MENU : TEMPLATE_LIVE;
+            pane_bottom <= extent[16:12];
+            template_addr <= boot ? TMPL_BOOT : open ? extent[11:0] : 12'd0;
         end else begin
             ra <= ra + 11'd1;
             if (rc == 7'd65) begin rc <= 7'd0; rr <= rr + 5'd1; end
@@ -422,6 +425,7 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
         tw_t <= tmpl[status_cell ? status_addr : chrome_cell ? chrome_addr : pane_addr];
         tw_nav <= status_cell; tw_chrome <= chrome_cell;
         tw_nav_surface <= nav_surface; tw_pane_surface <= pane_surface;
+        tw_banner <= pane_surface && rr == PANE_TOP && rc > PANEL_LEFT && rc < PANEL_RIGHT;
         tw_gap <= panel_gap || (shell_cell && !status_cell && !template_cell && !chrome_cell);
         tw_sel <= !(template_cell || status_cell || chrome_cell || shell_cell);
         tw_menu <= template_kind == TEMPLATE_MENU;
@@ -451,19 +455,14 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
             str = s[8 * (8 - i) +: 7];
         end
     endfunction
-    wire [5:0] cell_fid = tw[12:7];
+    wire [5:0] fid = tw[12:7];
     wire [6:0] fi = tw[6:0];
-    wire [121:0] quick_entry = quick_info(cursor);
-    wire [111:0] quick_title = quick_entry[121:10];
-    wire [3:0] quick_width = quick_entry[9:6];
-    wire [5:0] fid = cell_fid != F_QUICK_VALUE ? cell_fid :
-                     fi < {3'd0, quick_width} ? quick_entry[5:0] : F_QUICK_VALUE;
-    wire [3:0] quick_char = 4'd13 - fi[3:0];
-    wire [4:0] sel_row = open ? (page == 3'd2 ? ITEM0 + 5'd3 : ITEM0 + {2'b0, cursor}) : (toast_ms != 11'd0 ? 5'd1 : 5'd31);
-    wire       trail = tw_nav && page != 3'd1;
-    wire       is_sel = tw_nav ? rr1 == ITEM0 + {2'b0, root_cursor} :
-        !tw_chrome && rr1 == sel_row && (!open || page != 3'd1 || edit);
-    wire       is_edit = is_sel && !tw_nav && edit && open;
+    wire [4:0] sel_row = open ? (page == RECEIVERS ? ITEM0 + 5'd3 : ITEM0 + {2'b0, cursor}) :
+                                (toast_ms != 11'd0 ? 5'd1 : 5'd31);
+    wire trail = tw_nav && page != ROOT;
+    wire is_sel = tw_nav ? rr1 == ITEM0 + {2'b0, root_cursor} :
+                          !tw_chrome && rr1 == sel_row && (!open || page != ROOT);
+    wire is_edit = is_sel && !tw_nav && edit && open;
     wire [1:0] nact = {1'b0, fresh[0]} + {1'b0, fresh[1]} + {1'b0, fresh[2]};
     // per-row C5 (receivers page) and per-slot C5 (live bars)
     wire [1:0] rk  = rr1 - ITEM0;
@@ -490,8 +489,6 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
         fch = fi; fgv = 1'b0; ffg = WHITE; fbv = 1'b0; fbg = BG_VIDEO; ss = 5'd31; si = 4'd0; su = 1'b0; bo = 7'd0; bg_k = 2'd0;
         case (fid)
             6'd0: fch = fi;
-            F_QUICK_TITLE: fch = quick_title[{quick_char, 3'b000} +: 7];
-            F_QUICK_VALUE: fch = SP;
             F_CAPL, F_CAPR: begin
                 fch = fid == F_CAPL ? G_CAPL : G_CAPR; fgv = 1'b1;
                 ffg = is_edit ? DARKFG : is_sel ? ACCENT : PANELFG;
@@ -509,9 +506,9 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
             F_VSTD: begin ss = !locked ? 5'd0 : pal ? 5'd1 : 5'd2; si = fi[3:0] + 4'd1; su = 1'b1; end
             F_SCANV: begin
                 fch = SP;
-                if (!scanning && cell_fid == F_QUICK_VALUE) begin
+                if (!scanning) begin
                     case (fi)
-                        0: fch = "R"; 1: fch = "e"; 2: fch = "a"; 3: fch = "d"; 4: fch = "y";
+                        6: fch = "R"; 7: fch = "e"; 8: fch = "a"; 9: fch = "d"; 10: fch = "y";
                         default: fch = SP;
                     endcase
                 end else if (scanning) case (fi)
@@ -653,7 +650,7 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1, parameter SLID
     end
     wire parent_fill = trail && is_sel && tw[17:16] == BG_BAR;
     wire parent_cap = trail && is_sel && (fid == F_ROW_L || fid == F_ROW_R);
-    wire [2:0] surface_bg = tw_nav_surface ? 3'd6 : tw_pane_surface ? 3'd7 : 3'd3;
+    wire [2:0] surface_bg = tw_banner ? 3'd4 : tw_nav_surface ? 3'd6 : tw_pane_surface ? 3'd7 : 3'd3;
     wire [2:0] cell_bg = parent_cap ? 3'd5 : parent_fill ? 3'd4 :
                          rbg == BG_DARK ? surface_bg : {1'b0, rbg};
     always @(posedge clk) begin

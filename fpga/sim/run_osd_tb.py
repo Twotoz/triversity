@@ -16,17 +16,21 @@ sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent / 'gen'))
 import rtl as rtl_  # noqa: E402
 import gen_osd as G  # noqa: E402
 
-BASE = dict(open=True, page=1, cursor=0, edit=False, toast=False, channel=8, locked=True, pal=False, scanning=False,
+BASE = dict(open=True, page=0, cursor=0, edit=False, toast=False, channel=8, locked=True, pal=False, scanning=False,
             scan_ch=0, dvr=True, dvr_state=2, rec_s=83, age=[0, 0, 4095], sig=[78, 55, 0], cn=[1184, 1121, 0],
             gain=[54, 61, 0], flags=[33, 17, 0], gain_model=0, afc=True, bright=7, cal_ms=0, mode=2,
             aspect=3, wide=False, logo=True,
             klock=True, nfilt=True, **{'async': True})   # Signal defaults (menu.v)
-SHOTS = [('boot', dict(boot=True, open=False, dvr_state=1)),
-         ('boot_missing', dict(boot=True, open=False, dvr_state=1, boot_ms=1500, locked=False)), ('menu', {}), ('menu_edit', dict(edit=True)), ('menu_mode', dict(cursor=1, edit=True, mode=1)), ('menu_scan', dict(cursor=2, scanning=True, scan_ch=22)),
-         ('receivers', dict(page=2)), ('settings', dict(page=3, cursor=2)),
-         ('settings_aspect', dict(page=3, cursor=2, edit=True, aspect=2)),
-         ('settings_ultra', dict(page=3, cursor=2, aspect=2, gain_model=1)),
-         ('signal', dict(page=4, cursor=0, aspect=2, klock=True)), ('live', dict(open=False, aspect=2)),
+SHOTS = [('boot', dict(boot=True, open=False, dvr=False, dvr_state=1)),
+         ('boot_missing', dict(boot=True, open=False, dvr=False, dvr_state=1, boot_ms=1500, locked=False)),
+         ('menu', dict(dvr=False, dvr_state=1)),
+         ('menu_edit', dict(page=1, edit=True, dvr=False, dvr_state=1)),
+         ('menu_mode', dict(page=1, cursor=1, edit=True, mode=1, dvr=False, dvr_state=1)),
+         ('menu_scan', dict(page=1, cursor=2, scanning=True, scan_ch=22, dvr=False, dvr_state=1)),
+         ('receivers', dict(page=2, dvr=False, dvr_state=1)), ('record', dict(page=4)),
+         ('display', dict(page=5)), ('display_aspect', dict(page=5, edit=True, aspect=2)),
+         ('system', dict(page=6, aspect=2, gain_model=1)),
+         ('signal', dict(page=3, aspect=2)), ('live', dict(open=False, aspect=2)),
          ('live_channel', dict(open=False, channel=9, toast=True, aspect=2)),
          ('no_signal', dict(open=False, channel=9, toast=True, locked=False, aspect=2))]
 # the HQ DVR build's screen (hq_ui.v, --hq): the live view only
@@ -38,7 +42,7 @@ HQ_SHOTS = [('hq_live', {}), ('hq_nocard', dict(dvr=True)), ('hq_rec', dict(dvr=
 # the Triversity DVR build (--tridvr): hq_ui.v with 7-segment glyphs, Triversity first, no logo
 TRI_BASE = dict(HQ_BASE, mode=2, logo=False)
 TRI_SHOTS = [(n.replace('hq_', 'tri_').replace('single', 'diversity'), dict(d, mode=1) if 'mode' in d else d) for n, d in HQ_SHOTS]
-DOCS = ['hq_rec', 'tri_rec', 'signal', 'menu', 'menu_edit', 'menu_mode', 'receivers', 'settings', 'settings_aspect', 'live']
+DOCS = ['hq_rec', 'tri_rec', 'signal', 'menu', 'menu_edit', 'menu_mode', 'receivers', 'display', 'display_aspect', 'live']
 
 
 def picture():

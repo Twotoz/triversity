@@ -100,7 +100,9 @@ module fbuf #(
     reg        wact;                   // a write job is under way (it may pause for a read)
     reg [4:0]  wc, rc;                 // burst of the line, 0..22
     reg [4:0]  ld, wn;                 // words loaded / written of the burst
-    reg [31:0] sr [0:15];
+    // Stage the whole burst before requesting SDRAM. Index it directly so
+    // the words stay in LUT RAM instead of a 512-bit shift register.
+    (* ram_style = "distributed" *) reg [31:0] burst [0:15];
     reg        ld_v;
     reg [8:0]  rcnt;                   // words of the read line received
     wire [4:0] wlen = wc == LASTB ? LASTLEN : 5'd16, rlen = rc == LASTB ? LASTLEN : 5'd16;
@@ -109,8 +111,13 @@ module fbuf #(
     wire       s_we = est == E_WREQ;
     wire [20:0] s_addr = s_we ? {1'b0, wp_slot[wb], wp_line[wb], wc[4:0], 4'd0} : {1'b0, rj_slot, rline, rc[4:0], 4'd0};
     wire [4:0] s_len = s_we ? wlen : rlen;
-    wire [31:0] s_wd = s_next ? sr[1] : sr[0];
-    integer i;
+    // wr_next acknowledges the previous word while the controller takes the
+    // current one. Look ahead by one to sustain consecutive writes.
+    wire [4:0] wn_next = wn + 5'd1;
+    wire [3:0] burst_rd = s_next ? wn_next[3:0] : wn[3:0];
+    wire [31:0] s_wd = burst[burst_rd];
+    always @(posedge clk)
+        if (!rst && est == E_WLOAD && ld_v) burst[ld[3:0]] <= wl_q;
     wire fr_ev = frs[2] != frs[1];
     // ---- Camera / Smooth: show the field still coming in when enough of it is
     // in that the display cannot overtake it (racing the beam; the display reads
@@ -173,15 +180,14 @@ module fbuf #(
                 E_WLOAD: begin                 // wlb -> sr, one word a clock (read latency 1)
                     wl_ra <= wl_ra + 10'd1; ld_v <= 1'b1;
                     if (ld_v) begin
-                        sr[ld[3:0]] <= wl_q; ld <= ld + 5'd1;
+                        ld <= ld + 5'd1;
                         if (ld + 5'd1 == wlen) begin est <= E_WREQ; wn <= 5'd0; end
                     end
                 end
                 E_WREQ: if (s_ack) est <= E_WRUN;
                 E_WRUN: if (s_next) begin
-                    for (i = 0; i < 15; i = i + 1) sr[i] <= sr[i + 1];
-                    wn <= wn + 5'd1;
-                    if (wn + 5'd1 == wlen) begin
+                    wn <= wn_next;
+                    if (wn_next == wlen) begin
                         est <= E_IDLE;
                         if (wc == LASTB) begin wact <= 1'b0; wp[wb] <= 1'b0; end
                         else wc <= wc + 5'd1;
@@ -220,7 +226,7 @@ module fbuf #(
     localparam [7:0] KH_N = 8'd125, KH_P = 8'd105, KR_N = 8'd107, KR_P = 8'd75;
     wire [9:0]  lref = pal ? 10'd142 : 10'd92;     // the age of a frame that races the field
     reg  [2:0]  ms;                                 // step: 0 idle, 1..5 the products
-    reg  signed [23:0] ma; reg [7:0] mb; reg mneg; reg [3:0] mk; reg signed [31:0] macc;
+    reg  signed [31:0] ma; reg [7:0] mb; reg mneg; reg [2:0] mk; reg signed [31:0] macc;
     reg  signed [23:0] fkh, fkr;
     reg         mrun;
     wire signed [7:0] sumv = vh0 + vh1 + vh2 + vh3;
@@ -233,14 +239,18 @@ module fbuf #(
         cl8 = v > $signed({9'd0, m}) ? $signed({1'b0, m}) : v < -$signed({9'd0, m}) ? -$signed({1'b0, m}) : v[7:0];
     endfunction
     task mstart; input signed [23:0] a; input signed [7:0] bb;
-        begin ma <= a; mneg <= bb[7]; mb <= bb[7] ? -bb : bb; mk <= 4'd0; macc <= 32'sd0; mrun <= 1'b1; end
+        begin ma <= {{8{a[23]}}, a}; mneg <= bb[7]; mb <= bb[7] ? -bb : bb; mk <= 3'd0; macc <= 32'sd0; mrun <= 1'b1; end
     endtask
     reg fr_ev_d; always @(posedge clk) fr_ev_d <= fr_ev;
     always @(posedge clk) begin
         if (rst) begin ms <= 3'd0; mrun <= 1'b0; sh_h <= 8'sd0; sh_r <= 8'sd0; sh_v <= 6'sd0; end
         else if (mrun) begin                          // a x |b|, b's bits one a clock
-            if (mb[mk[2:0]]) macc <= macc + ($signed({{8{ma[23]}}, ma}) <<< mk);
-            if (mk == 4'd7) mrun <= 1'b0; else mk <= mk + 4'd1;
+            // Shift the operands one bit each cycle and use the low bit
+            // directly, avoiding variable shifts and bit selection.
+            if (mb[0]) macc <= macc + ma;
+            ma <= ma <<< 1;
+            mb <= mb >> 1;
+            if (mk == 3'd7) mrun <= 1'b0; else mk <= mk + 3'd1;
         end else case (ms)
             3'd0: if (fr_ev_d) begin                 // a clock after the frame start: age is this frame's
                       if (SMOOTH && md == 2'd2 && mv) begin ms <= 3'd1; mstart({{13{fa[10]}}, fa}, $signed(pal ? KH_P : KH_N)); end

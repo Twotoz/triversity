@@ -33,7 +33,7 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
     input  wire        wide_a,           // vid_sync: the camera signals 16:9
     output reg         osd_we,           // cell RAM write
     output reg  [10:0] osd_waddr,
-    output reg  [11:0] osd_wdata,
+    output wire [11:0] osd_wdata,
     output reg         dvr,              // record video to the TF card
     output reg         lg,               // write the link log (Record: On = video + log, Log = log only)
     output wire [1:0]  mode,             // fused C5s now: 0 Single (A), 1 Diversity (A+B), 2 Triversity
@@ -394,6 +394,13 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
             str = s[8 * (8 - i) +: 7];
         end
     endfunction
+    // Read fixed labels from a block ROM in the existing cell output stage.
+    (* ram_style = "block" *) reg [6:0] label_rom [0:511];
+    integer label_sel, label_pos;
+    initial for (label_sel = 0; label_sel < 32; label_sel = label_sel + 1)
+        for (label_pos = 0; label_pos < 16; label_pos = label_pos + 1)
+            label_rom[{label_sel[4:0], label_pos[3:0]}] =
+                label_pos <= 8 ? str(label_sel[4:0], label_pos[3:0]) : SP;
     wire [5:0] fid = tw[12:7];
     wire [6:0] fi  = tw[6:0];
     wire [4:0] sel_row = open ? (page == 3'd2 ? ITEM0 + 5'd3 : ITEM0 + {2'b0, cursor}) : (toast_ms != 11'd0 ? 5'd1 : 5'd31);
@@ -409,7 +416,8 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
     wire [11:0] cn_mag = cn_neg ? 12'd1000 - cnr : cnr - 12'd1000;
     wire [9:0]  cn_c = cn_mag > 12'd994 ? 10'd994 : cn_mag[9:0];    // 99.4 dB and up show 99
     wire [17:0] cn_x = {8'd0, cn_c} + 18'd5;
-    wire [17:0] cn_p = (cn_x << 7) + (cn_x << 6) + (cn_x << 3) + (cn_x << 2) + cn_x;    // * 205
+    wire [17:0] cn_x3 = (cn_x << 1) + cn_x;
+    wire [17:0] cn_p = (cn_x3 << 6) + (cn_x3 << 2) + cn_x;    // * 205
     wire [7:0]  cn_db = {1'b0, cn_p[17:11]};
     wire [7:0]  gn = st_gain[rk] > 8'd99 ? 8'd99 : st_gain[rk];
     // one decimal converter for the number this cell shows (one cell a clock):
@@ -566,7 +574,6 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
             end
             default: fch = SP;
         endcase
-        if (su) fch = str(ss, si);
     end
     // resolve: the selection bar, edit colours
     reg [2:0] rfg; reg [1:0] rbg;
@@ -579,8 +586,17 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
             if (is_edit && rfg == GREY) rfg = ACCENT;
         end
     end
+    reg [6:0] label_ch, field_ch;
+    reg       use_label;
+    reg [4:0] cell_style;
     always @(posedge clk) begin
-        osd_we <= !rst; osd_waddr <= wa1; osd_wdata <= {rbg, rfg, fch};
+        osd_we <= !rst;
+        osd_waddr <= wa1;
+        label_ch <= label_rom[{ss, si}];
+        field_ch <= fch;
+        use_label <= su;
+        cell_style <= {rbg, rfg};
     end
+    assign osd_wdata = {cell_style, use_label ? label_ch : field_ch};
 endmodule
 `default_nettype wire

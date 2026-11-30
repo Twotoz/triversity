@@ -66,16 +66,18 @@ module jpeg_enc (
     reg  [1:0] t_comp [0:1];
     wire signed [12:0] tval;
     wire [35:0] ma0, ma1, ma2, ma3;
-    function signed [9:0] bfa; input [7:0] p, q; input odd;
-        bfa = odd ? $signed({2'b0, p}) - $signed({2'b0, q}) : $signed({2'b0, p}) + $signed({2'b0, q}) - 10'sd256;
-    endfunction
-    wire signed [9:0] xa0 = bfa(ibx[0], ibx[7], a_u[0]), xa1 = bfa(ibx[1], ibx[6], a_u[0]);
-    wire signed [9:0] xa2 = bfa(ibx[2], ibx[5], a_u[0]), xa3 = bfa(ibx[3], ibx[4], a_u[0]);
+    // XOR the sign bit to express each unsigned sample as sample - 128.
+    // The offsets cancel for subtraction and add up to -256 for addition.
+    wire signed [8:0] xa [0:3];
+    generate for (g = 0; g < 4; g = g + 1) begin : row_butterfly
+        wire [7:0] p = ibx[g] ^ 8'h80, q = ibx[7-g] ^ 8'h80;
+        addsub #(.W(9)) u_pair (.a({p[7], p}), .b({q[7], q}), .sub(a_u[0]), .y(xa[g]));
+    end endgenerate
     wire signed [13:0] ca0 = dctc(a_u, 3'd0), ca1 = dctc(a_u, 3'd1), ca2 = dctc(a_u, 3'd2), ca3 = dctc(a_u, 3'd3);
-    mul18 u_a0 (.a({{8{xa0[9]}}, xa0}), .b({{4{ca0[13]}}, ca0}), .y(ma0));
-    mul18 u_a1 (.a({{8{xa1[9]}}, xa1}), .b({{4{ca1[13]}}, ca1}), .y(ma1));
-    mul18 u_a2 (.a({{8{xa2[9]}}, xa2}), .b({{4{ca2[13]}}, ca2}), .y(ma2));
-    mul18 u_a3 (.a({{8{xa3[9]}}, xa3}), .b({{4{ca3[13]}}, ca3}), .y(ma3));
+    mul18 u_a0 (.a({{9{xa[0][8]}}, xa[0]}), .b({{4{ca0[13]}}, ca0}), .y(ma0));
+    mul18 u_a1 (.a({{9{xa[1][8]}}, xa[1]}), .b({{4{ca1[13]}}, ca1}), .y(ma1));
+    mul18 u_a2 (.a({{9{xa[2][8]}}, xa[2]}), .b({{4{ca2[13]}}, ca2}), .y(ma2));
+    mul18 u_a3 (.a({{9{xa[3][8]}}, xa[3]}), .b({{4{ca3[13]}}, ca3}), .y(ma3));
     wire signed [26:0] sa_all = $signed(ma0[26:0]) + $signed(ma1[26:0]) + $signed(ma2[26:0]) + $signed(ma3[26:0]) + 27'sd512;
     assign tval = sa_all >>> 10;
     // T buffer: 8 rows r, {bank, u}
@@ -113,16 +115,16 @@ module jpeg_enc (
     reg  [1:0] z_full = 2'b00;
     reg  [1:0] z_comp [0:1];
     wire [35:0] mb0, mb1, mb2, mb3;
-    function signed [13:0] bfb; input signed [12:0] p, q; input odd;
-        bfb = odd ? $signed({p[12], p}) - $signed({q[12], q}) : $signed({p[12], p}) + $signed({q[12], q});
-    endfunction
-    wire signed [13:0] tb0 = bfb(trx[0], trx[7], b_v[0]), tb1 = bfb(trx[1], trx[6], b_v[0]);
-    wire signed [13:0] tb2 = bfb(trx[2], trx[5], b_v[0]), tb3 = bfb(trx[3], trx[4], b_v[0]);
+    wire signed [13:0] tb [0:3];
+    generate for (g = 0; g < 4; g = g + 1) begin : col_butterfly
+        wire [12:0] p = trx[g], q = trx[7-g];
+        addsub #(.W(14)) u_pair (.a({p[12], p}), .b({q[12], q}), .sub(b_v[0]), .y(tb[g]));
+    end endgenerate
     wire signed [13:0] cb0 = dctc(b_v, 3'd0), cb1 = dctc(b_v, 3'd1), cb2 = dctc(b_v, 3'd2), cb3 = dctc(b_v, 3'd3);
-    mul18 u_b0 (.a({{4{tb0[13]}}, tb0}), .b({{4{cb0[13]}}, cb0}), .y(mb0));
-    mul18 u_b1 (.a({{4{tb1[13]}}, tb1}), .b({{4{cb1[13]}}, cb1}), .y(mb1));
-    mul18 u_b2 (.a({{4{tb2[13]}}, tb2}), .b({{4{cb2[13]}}, cb2}), .y(mb2));
-    mul18 u_b3 (.a({{4{tb3[13]}}, tb3}), .b({{4{cb3[13]}}, cb3}), .y(mb3));
+    mul18 u_b0 (.a({{4{tb[0][13]}}, tb[0]}), .b({{4{cb0[13]}}, cb0}), .y(mb0));
+    mul18 u_b1 (.a({{4{tb[1][13]}}, tb[1]}), .b({{4{cb1[13]}}, cb1}), .y(mb1));
+    mul18 u_b2 (.a({{4{tb[2][13]}}, tb[2]}), .b({{4{cb2[13]}}, cb2}), .y(mb2));
+    mul18 u_b3 (.a({{4{tb[3][13]}}, tb[3]}), .b({{4{cb3[13]}}, cb3}), .y(mb3));
     wire signed [27:0] sb_all = $signed(mb0[27:0]) + $signed(mb1[27:0]) + $signed(mb2[27:0]) + $signed(mb3[27:0]) + 28'sd8192;
     wire signed [12:0] fval = sb_all >>> 14;
     (* ram_style = "block" *) reg signed [12:0] zb [0:127];   // {bank, v, u}: natural order (BSRAM, read registered)

@@ -236,15 +236,19 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
     reg  [3:0]  st;
     reg  [1:0]  wj;
     reg  [40:0] num, dsh;
-    reg  [31:0] den;
     reg  [9:0]  q;
-    reg  [4:0]  bitn;
+    reg  [3:0]  bitn;
     reg  [8:0]  mi;
     reg  [31:0] mp_acc;
     reg  [7:0]  g_q, isq_q, g_addr;
     always @(posedge clk) begin g_q <= g_rom[g_addr]; isq_q <= isq_rom[mi]; end
     localparam S_IDLE = 0, S_LOAD = 1, S_SQ = 2, S_SH = 3, S_CHK = 4, S_DIV = 5, S_LUT = 6,
                S_LUT2 = 7, S_GM = 8, S_WR = 9, S_NEXT = 10, S_STORE = 11;
+    // Use a single subtractor for the overflow check and each quotient bit.
+    // The extra bit is the borrow, so it also replaces the magnitude compare.
+    wire [40:0] divisor = st == S_CHK ? {dsh[39:0], 1'b0} : dsh;
+    wire [41:0] remainder = {1'b0, num} - {1'b0, divisor};
+    wire take_bit = !remainder[41];
     wire [15:0] m2j = snap_m2[wj];
     // the weight engine's two products share one DSP multiplier (m2^2 in S_SQ, g x isq in S_WR)
     wire [35:0] sq_p; wire [17:0] gi_p = sq_p[17:0];
@@ -265,16 +269,17 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
                 q <= 10'd0; st <= S_SQ;
             end
             S_SQ: begin mp_acc <= sq_p[31:0]; st <= S_SH; end           // m2^2 (DSP)
-            S_SH: begin den <= mp_acc; dsh <= {mp_acc, 9'd0}; bitn <= 5'd9; st <= S_CHK; end
+            S_SH: begin dsh <= {mp_acc, 9'd0}; bitn <= 4'd9; st <= S_CHK; end
             S_CHK: begin
-                if (den == 0) begin pend[wj] <= 8'd1; st <= S_NEXT; end
-                else if (num >= {dsh[39:0], 1'b0}) begin q <= 10'd1023; st <= S_LUT; end
+                if (mp_acc == 0) begin pend[wj] <= 8'd1; st <= S_NEXT; end
+                else if (take_bit) begin q <= 10'd1023; st <= S_LUT; end
                 else st <= S_DIV;
             end
             S_DIV: begin
-                if (num >= dsh) begin num <= num - dsh; q <= q | (10'd1 << bitn); end
+                if (take_bit) num <= remainder[40:0];
+                q <= {q[8:0], take_bit};
                 dsh <= dsh >> 1;
-                if (bitn == 0) st <= S_LUT; else bitn <= bitn - 5'd1;
+                if (bitn == 0) st <= S_LUT; else bitn <= bitn - 4'd1;
             end
             S_LUT:  begin g_addr <= rq[7:0]; st <= S_LUT2; end
             S_LUT2: st <= S_GM;

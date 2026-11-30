@@ -86,6 +86,7 @@ static int64_t s_dco_ban_until[ARC_VENDOR_GAIN_MAX + 1u], s_dco_ban_len[ARC_VEND
 static uint32_t s_dco_unbans, s_dco_guard_deferred;
 static bool dc_servo_can_fix(unsigned g);
 static uint8_t s_dco_floor;
+static uint32_t s_dco_floor_promoted;
 static bool s_dco_dirty;
 uint32_t s_dco_searches;
 static uint32_t s_dco_hook_holds, s_dco_aborts, s_dco_carrier_searches;
@@ -239,6 +240,7 @@ static void dco_preset_fill(void);
  * T (DC_FAULT) and once per episode in the flight log (DC_CAL_NEEDED). */
 #define DC_FAULT_SHOW_US 10000000LL
 #define DC_FAULT_DC_MCELLS 1500
+#define DC_FLOOR_PROMOTE_MCELLS 1500   /* DC on a FLOOR row that makes it an own row */
 static uint8_t s_dcf_reason, s_dcf_gain;
 static int64_t s_dcf_us;
 static uint32_t s_dcf_episodes;
@@ -1333,6 +1335,33 @@ void servo_service(void)
                 if (abs(dc[a]) > DC_FAULT_DC_MCELLS && (t <= 0 || t >= 511)) dc_fault_mark(2u, g);
             }
         }
+        /* A FLOOR row ("nothing to correct") or a missing row (a search that
+         * did not converge) with clear DC: FLOOR was marked wrongly, by noise
+         * pinned on a rail (#24) or as the table of another filter. The servo
+         * skipped both for good (board C 2026-11-30: 5.7 cells, 99.8 %
+         * clipped, 1517 skips, no step; at the top gain rows 80-83 missing).
+         * Promote it to an own row from the codes the chip uses now, held,
+         * as a template row, so the servo trims it like any other. */
+        if (s_dco.e[g].valid != DCO_ROW_OK && !s_dco_banned[g] && g == s_current_gain &&
+            (abs(dc[0]) > DC_FLOOR_PROMOTE_MCELLS || abs(dc[1]) > DC_FLOOR_PROMOTE_MCELLS) && !phy_dco_held()) {
+            int pair[2];
+            if (phy_dco_read_pair(pair)) {
+                s_dco.e[g].code[0] = (int16_t)pair[0];
+                s_dco.e[g].code[1] = (int16_t)pair[1];
+                s_dco.e[g].residual_mcells[0] = (int16_t)dc[0];
+                s_dco.e[g].residual_mcells[1] = (int16_t)dc[1];
+                s_dco.e[g].valid = DCO_ROW_OK;
+                dco_mask_put(s_dco_templ, g, true);
+                if (g < s_dco_floor) s_dco_floor = g;
+                s_dco_dirty = true;
+                ++s_dco_floor_promoted;
+                printf("DCO row=%u floor_promoted codes=%d/%d dc_mcells=%d/%d (DC on a FLOOR row, live servo)\n",
+                       g, pair[0], pair[1], dc[0], dc[1]);
+                dco_post_gain(g);
+                dc_servo_forget_step(&s_servo, sr);
+                continue;                 /* the next mean is measured on the held codes */
+            }
+        }
         if (s_dco.e[g].valid != DCO_ROW_OK || s_dco_banned[g]) {
             ++s_servo_skip[1];
             dc_servo_forget_step(&s_servo, sr);
@@ -1682,13 +1711,14 @@ void cal_dc_print(rf_filter_t f)
            dco_mask_count(s_dco_preset, s_dco.lo, s_dco.hi), (unsigned long)s_dco_preset_holds);
     printf("DC_SERVO dc_mcells=%d/%d slope_mcells_per_code=%d/%d known=%u/%u pol_votes=%d/%d offset=%d/%d own_trim=%u "
            "steps=%lu writes=%lu estimates=%lu learned=%lu relearned=%lu sign_rejects=%lu turns=%lu forgotten=%lu "
-           "adopted=%lu rebased=%lu urgent_wakes=%lu fast=%lu brackets=%lu skip=%lu/%lu/%lu/%lu/%lu fault=%u\n", s_servo_dc[0], s_servo_dc[1],
+           "adopted=%lu rebased=%lu floor_promoted=%lu urgent_wakes=%lu fast=%lu brackets=%lu skip=%lu/%lu/%lu/%lu/%lu fault=%u\n", s_servo_dc[0], s_servo_dc[1],
            s_servo.slope[0], s_servo.slope[1], s_servo.known[0], s_servo.known[1], s_servo.pol_votes[0],
            s_servo.pol_votes[1], dco_offset(s_current_gain, 0), dco_offset(s_current_gain, 1),
            mrow(s_current_gain) < DC_MODEL_ROWS ? (unsigned)s_dc_model.own[mrow(s_current_gain)] : 0u,
            (unsigned long)s_servo.steps, (unsigned long)s_servo_writes, (unsigned long)s_servo_estimates,
            (unsigned long)s_servo.learned, (unsigned long)s_servo.relearned, (unsigned long)s_servo.sign_rejects,
            (unsigned long)s_servo.turns, (unsigned long)s_servo.forgotten, (unsigned long)s_dco_adopted, (unsigned long)s_dco_rebased,
+           (unsigned long)s_dco_floor_promoted,
            (unsigned long)s_dc_urgent_wakes, (unsigned long)s_servo_fast, (unsigned long)s_servo.brackets,
            (unsigned long)s_servo_skip[0], (unsigned long)s_servo_skip[1],
            (unsigned long)s_servo_skip[2], (unsigned long)s_servo_skip[3], (unsigned long)s_servo_skip[4], s_dc_fault);

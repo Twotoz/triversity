@@ -65,7 +65,15 @@ module tri_top (
     function [7:0] nib; input [5:0] r; nib = {r[5:3], 1'b0, r[2:0], 1'b0}; endfunction   // align_b's nibbles
     // ---- LCD clock: 27 MHz * 5 / 4 = 33.75 MHz (VCO 540 MHz) ----
     wire clk_lcd, pll_lock;
-`ifdef TRI_HDMI90
+`ifdef TRI_HDMIBUF
+    // HDMI from the field buffer at the standard 480p60 / 576p50 timing: the HDMI clock below
+    localparam UI_HZ = 27000000;
+    wire clk_tmds;
+    rPLL #(.FCLKIN("27"), .IDIV_SEL(0), .FBDIV_SEL(4), .ODIV_SEL(4), .DEVICE("GW2AR-18C")) u_pll (
+        .CLKIN(xtal), .CLKFB(1'b0), .RESET(1'b0), .RESET_P(1'b0), .FBDSEL(6'd0), .IDSEL(6'd0), .ODSEL(6'd0),
+        .PSDA(4'd0), .DUTYDA(4'd0), .FDLY(4'd0), .CLKOUT(clk_tmds), .LOCK(pll_lock), .CLKOUTP(), .CLKOUTD(), .CLKOUTD3());
+    CLKDIV #(.DIV_MODE("5")) u_pdiv (.CLKOUT(clk_lcd), .HCLKIN(clk_tmds), .RESETN(pll_lock), .CALIB(1'b0));
+`elsif TRI_HDMI90
     // 90 Hz HDMI: 27 MHz * 9 = 243 MHz TMDS bit clock (VCO 972 MHz; both edges: 486 Mbit/s), / 5 = 48.6 MHz pixels
     localparam UI_HZ = 48600000;
     wire clk_tmds;
@@ -314,6 +322,8 @@ module tri_top (
                    .px_r(px_r), .px_g(px_g), .px_b(px_b)
 `ifdef TRI_LCDBUF
                    , .hz90(2'd1), .sh_h(sh_h), .sh_r(sh_r), .sh_v(sh_v), .frame_tog(fb_frame), .fetch_tog(fb_fetch), .fetch_line(fb_line), .fetch_done_a(fb_done)
+`elsif TRI_HDMIBUF
+                   , .hz90(2'd0), .sh_h(sh_h), .sh_r(sh_r), .sh_v(sh_v), .frame_tog(fb_frame), .fetch_tog(fb_fetch), .fetch_line(fb_line)
 `elsif TRI_HDMI90
                    , .hz90(hz90), .sh_h(sh_h), .sh_r(sh_r), .sh_v(sh_v), .frame_tog(fb_frame), .fetch_tog(fb_fetch), .fetch_line(fb_line)
 `endif

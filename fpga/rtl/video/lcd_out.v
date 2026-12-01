@@ -72,7 +72,11 @@ module lcd_out (
     // porches as 480p / 576p, the wider NTSC line is front porch.
     wire [10:0] HBP = pal_out ? 11'd132 : 11'd122;
     localparam  HACT = 11'd720;
+`ifdef TRI_HDMIBUF
+    wire [10:0] HHALF = pal_out ? 11'd864 : 11'd858, HFREE = HHALF;     // 480p59.94 / 576p50 at 27 MHz
+`else
     wire [10:0] HHALF = pal_out ? 11'd864 : 11'd1030, HFREE = HHALF;
+`endif
     wire [10:0] HSYNC = pal_out ? 11'd64 : 11'd62;
     wire [10:0] GSTART = HBP - 11'd37;
     wire [9:0]  VFRAME = pal_out ? 10'd625 : 10'd525;

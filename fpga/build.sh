@@ -47,6 +47,9 @@ if [ "${LCDBUF:-0}" = 1 ]; then
 fi
 # HDMI90=1: HDMI at ~90 Hz from a field buffer in the SDRAM (no HQ DVR) -> triversity_hdmi90.fs
 [ "${HDMI90:-0}" = 1 ] && { DEF="-DTRI_HDMI -DTRI_HDMI90 -DTRI_HMAPCALC"; HDMI=1; }
+# HDMIBUF=1: HDMI from the field buffer at the standard 480p60 / 576p50 timing, a fixed
+# raster (a free-running raster put the field's top anywhere and let it scroll) -> triversity_hdmibuf.fs
+[ "${HDMIBUF:-0}" = 1 ] && { DEF="-DTRI_HDMI -DTRI_HDMI90 -DTRI_HDMIBUF -DTRI_HMAPCALC"; HDMI=1; HDMI90=1; }
 # DEBUG=1: the live status on the Tang Nano's USB serial (rtl/io/log_uart.v), for bench and test
 # flights; not in the normal builds, which are full (the LCD live build no longer placed with it)
 [ "${DEBUG:-0}" = 1 ] && [ "${HDMI90:-0}" != 1 ] && DEF="$DEF -DTRI_DEBUG"
@@ -63,7 +66,7 @@ TRIES="${TRIES:-default 3:0.8 1:0.8 1:0.7 5:0.8 6:0.8 7:0.8 8:0.8 2:0.7 3:0.7}"
 [ -n "${PNR_OPTS+x}" ] && TRIES="opts"
 # the OSD's receiver bar shows each C5's share of the mix (menu.v; the DVR menus ignore it)
 DEF="$DEF -DTRI_MIXBARS"
-OUT="triversity"; [ "${HQDVR:-0}" = 1 ] && OUT="triversity_hqdvr"; [ "${TRIDVR:-0}" = 1 ] && OUT="triversity_dvr"; [ "${HDMI:-0}" = 1 ] && OUT="${OUT}_hdmi"; [ "${HDMI90:-0}" = 1 ] && OUT="triversity_hdmi90"
+OUT="triversity"; [ "${HQDVR:-0}" = 1 ] && OUT="triversity_hqdvr"; [ "${TRIDVR:-0}" = 1 ] && OUT="triversity_dvr"; [ "${HDMI:-0}" = 1 ] && OUT="${OUT}_hdmi"; [ "${HDMI90:-0}" = 1 ] && OUT="triversity_hdmi90"; [ "${HDMIBUF:-0}" = 1 ] && OUT="triversity_hdmibuf"
 "$YOSYS" -q -l "$B/yosys.log" -p "read_verilog $DEF $INC $SRC; synth_gowin -family gw2a ${SYNTH_OPTS--nodsp} -top tri_top -json $B/triversity.json"
 ok=0
 run_pnr=("$NEXTPNR")

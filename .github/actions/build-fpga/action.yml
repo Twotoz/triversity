@@ -27,7 +27,7 @@ runs:
         PLACEMENT: ${{ inputs.placement }}
         PNR_TIMEOUT: ${{ inputs.pnr-timeout }}
       run: |
-        export NODVR=0 HDMI=0 HDMI90=0 LCDBUF=0 DEBUG=0 TRIDVR=0 NOC=0
+        export NODVR=0 HDMI=0 HDMI90=0 LCDBUF=0 DEBUG=0 TRIDVR=0 NOC=0 LITE=0
         suffix=""
         # the placement that routed last (fpga/placements.txt) first, then the fallback list
         if [ -z "$PLACEMENT" ]; then
@@ -44,14 +44,15 @@ runs:
         # LCD: the buffered LCD (~3 ms), no DVR; LCD-DVR: the LCD line by line with
         # the HQ DVR and the compact 7-segment OSD (hq_ui.v: the full menu does not
         # fit next to the DVR); HDMI: no DVR; HDMI-DVR: as LCD-DVR on HDMI;
-        # LCD-TRIDVR: the same compact OSD with three receivers, for test builds.
+        # LCD-TRIDVR: the same compact OSD with three receivers, stripped (LITE=1: no signal
+        # bars, log or B / C markers in the UI) so that it places; for test builds.
         # LCD-DVR and HDMI-DVR use Diversity (A+B) to make room for the DVR.
         # HDMI90: 90 Hz, field buffer.
         # LCD-DEBUG: the LCD line by line (the buffered one and the log do not fit).
         case "$VARIANT" in
           lcd) NODVR=1; [ "$DEBUG" = 1 ] || LCDBUF=1; source=triversity.fs; asset=triversity_lcd.fs ;;
           lcd-dvr) TRIDVR=1 NOC=1; source=triversity_dvr.fs; asset=triversity_lcd_dvr.fs ;;
-          lcd-tridvr) TRIDVR=1; source=triversity_dvr.fs; asset=triversity_lcd_tridvr.fs ;;
+          lcd-tridvr) TRIDVR=1 LITE=1; source=triversity_dvr.fs; asset=triversity_lcd_tridvr.fs ;;
           hdmi) HDMI=1; NODVR=1; source=triversity_hdmi.fs ;;
           hdmi-dvr) HDMI=1; TRIDVR=1 NOC=1; source=triversity_dvr_hdmi.fs; asset=triversity_hdmi_dvr.fs ;;
           hdmi90) HDMI90=1; source=triversity_hdmi90.fs ;;

@@ -384,8 +384,9 @@ def rjust(s, w):
     return [32] * (w - len(s)) + [c if isinstance(c, int) else ord(c) for c in s]
 
 
-def chname(ch):
-    return [ord(BANDS[ch // 8]), ord('1') + ch % 8, 32, MIDDOT, 32] + [ord(c) for c in str(FREQS[ch])]
+def chname(ch, lite=False):
+    """Band, number and the frequency; the TRI_LITE live UI (hq_ui.v) leaves the frequency blank."""
+    return [ord(BANDS[ch // 8]), ord('1') + ch % 8, 32, MIDDOT, 32] + ([32] * 4 if lite else [ord(c) for c in str(FREQS[ch])])
 
 
 def cn_text(raw):
@@ -409,7 +410,7 @@ def field_cells(name, w, st, row, sel, edit):
     if name in ('EDL', 'EDR'):
         return [(CHEV_L if name == 'EDL' else CHEV_R, None, None)] if edit else [(32, None, None)]
     if name in ('LIVECH', 'CHVAL'):
-        return K(chname(st['channel']))
+        return K(chname(st['channel'], st.get('lite', False)))
     if name == 'VSTD':
         return K(rjust('No video' if not st['locked'] else 'PAL' if st['pal'] else 'NTSC', w))
     if name == 'SCANV':
@@ -496,6 +497,8 @@ def field_cells(name, w, st, row, sel, edit):
             stale = st['age'][k] >= 3000
             lvl = 0 if stale else min(4, (st['sig'][k] + 12) // 25)
             dim = stale or k > st['mode']                       # not fused in this mode
+            if st.get('lite', False):                           # hq_ui.v TRI_LITE: no signal measure, a fused C5 shows full bars
+                lvl, dim = (0 if k > st['mode'] else 4), k > st['mode']
             out += [(32, None, None), (ord('ABC'[k]), GREY if dim else WHITE, None), (BARS0 + lvl, GREY if dim else WHITE, None)]
             out += [(32, None, None)] if k < 2 else []
         out += [(32, None, None)] * (w - 1 - len(out)) + [(CAP_R, PANEL, BG_VIDEO)]

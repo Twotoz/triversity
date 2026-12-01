@@ -571,6 +571,11 @@ module vid_sync (
 `else
     always @(posedge clk) begin d_valid <= 1'b0; d_x <= 10'd0; d_line <= 9'd0; d_y <= 8'd0; d_cb <= 8'd0; d_cr <= 8'd0; d_fstart <= 1'b0; d_parity <= 1'b0; end
 `endif
+`ifdef TRI_LITE
+    // LCD-TRIDVR (TRI_LITE): no CGMS-A / WSS detector; the live view stays 4:3 (what Auto shows
+    // without a code). The picture, the sync and the DVR stream do not depend on it.
+    always @(posedge clk) wide <= 1'b0;
+`else
     // ---- aspect signalling ----------------------------------------------------------
     wire [8:0]  athr = porch + (porch - tip);            // ~ +40 IRE
     wire        ahi  = y > athr;
@@ -638,5 +643,6 @@ module vid_sync (
             end
         end
     end
+`endif
 endmodule
 `default_nettype wire

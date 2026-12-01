@@ -70,7 +70,7 @@ The LCD and HDMI share the Tang's pins, so choose the build for your screen.
 |---|---|---|
 | LCD | `triversity_lcd.fs` | `NODVR=1 LCDBUF=1` |
 | LCD-DVR | `triversity_lcd_dvr.fs` | `TRIDVR=1 NOC=1` |
-| LCD-TRIDVR (test build) | `triversity_lcd_tridvr.fs` in CI, `triversity_dvr.fs` locally | `TRIDVR=1` |
+| LCD-TRIDVR (test build) | `triversity_lcd_tridvr.fs` in CI, `triversity_dvr.fs` locally | `TRIDVR=1 LITE=1` |
 | HDMI | `triversity_hdmi.fs` | `HDMI=1 NODVR=1` |
 | HDMI-DVR | `triversity_hdmi_dvr.fs` | `TRIDVR=1 HDMI=1 NOC=1` |
 | HDMI90 | `triversity_hdmi90.fs` | `HDMI90=1 NOC=1` |
@@ -97,7 +97,11 @@ bar at the edge otherwise. The DVR keeps the full line. The buffered LCD holds
 the camera's pace with a frequency lock: the panel moves the whole picture a
 line whenever the frame length steps, so the frame length moves one clock a
 field and every frame keeps 525 / 625 lines. LCD-TRIDVR (three C5s next to
-the DVR) does not place yet (utilisation limit); it is a manual FPGA build only
+the DVR) is the stripped build for comparison videos (`LITE=1`): the receive chain (three-branch
+combiner, Keep lock, Adaptive sync, Noise filter, colour, Direct Gain Level) and the HQ DVR are the
+same as in the other builds, the live view has no per-C5 signal bars (a fused C5 shows full bars, the
+others empty), no frequency digits and no channel toast timer, there is no link log, and only C5 A's
+markers (its buttons, the start-up channel) reach the UI. It is a manual FPGA build only
 (`fpga-lcd-tridvr` artifact), not in the pull-request checks.
 Automatic releases carry six variants. To include HDMI90, manually run the
 Release workflow with `include_hdmi90` enabled.

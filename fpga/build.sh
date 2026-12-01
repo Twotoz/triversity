@@ -26,6 +26,13 @@ DEF="-DTRI_HQDVR"                                  # default: Triversity + colou
 [ "${NODVR:-0}" = 1 ] && DEF=""                    # NODVR=1: without the DVR
 [ "${HQDVR:-0}" = 1 ] && DEF="-DTRI_HQDVR -DTRI_NO_C -DTRI_LIVEUI -DTRI_HMAPCALC"   # HQDVR=1: Diversity + HQ DVR, live view -> triversity_hqdvr.fs
 [ "${TRIDVR:-0}" = 1 ] && DEF="-DTRI_HQDVR -DTRI_TRIDVR -DTRI_LIVEUI -DTRI_SEGFONT -DTRI_HMAPCALC"   # TRIDVR=1: compact 7-segment OSD variant -> triversity_dvr.fs
+# LITE=1 (with TRIDVR=1): the stripped LCD-TRIDVR for three C5s next to the DVR: the live UI without the per-C5
+# signal bars, toast timer and frequency table, no link log, markers of C5 A only. The receive chain, the
+# colour decoder and the HQ DVR are as in the other builds.
+if [ "${LITE:-0}" = 1 ]; then
+  [ "${TRIDVR:-0}" = 1 ] || { echo "LITE=1 needs TRIDVR=1" >&2; exit 2; }
+  DEF="$DEF -DTRI_LITE"
+fi
 [ "${HDMI:-0}" = 1 ] && DEF="$DEF -DTRI_HDMI -DTRI_HMAPCALC"   # HDMI=1: the HDMI output instead of the LCD -> *_hdmi.fs
 # NOC=1: two C5s fused (Diversity, A+B): C's alignment, marker and combiner branch
 # make room for the DVR (LCD-DVR: 87 % LUT4 with C, no legal placement)

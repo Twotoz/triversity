@@ -7,6 +7,9 @@
 //   SELECT held     Single <-> Diversity (the receiver bar greys out C5 B);
 //                   TRI_TRIDVR build: Triversity -> Diversity -> Single, no
 //                   logo, 7-segment glyphs (lcd_out.v seg_row)
+// TRI_LITE (LCD-TRIDVR): the live page without the extras that cost logic but not
+// picture: no per-C5 signal measure (the bars show a fused C5 full, the others
+// empty), no channel toast timer (the pill stays lit) and no frequency digits.
 // Aspect follows the camera (Auto), backlight full. Ports as menu.v, so
 // tri_top.v swaps the two; gen_osd.py fill() with hq=True is the reference.
 `default_nettype none
@@ -66,9 +69,17 @@ module hq_ui #(parameter CLK_HZ = 33750000) (
     wire locked = lk[1];
     assign hmode = wd[1] ? 2'd0 : 2'd1;
     // ---- C5 signal per C5 (live bars) ----
+    reg [3:0]  btn; reg btn_ev;
+`ifdef TRI_LITE
+    // only the button markers matter: no per-C5 signal or freshness tracking
+    always @(posedge clk) begin
+        btn_ev <= 1'b0;
+        if (!rst && mk_ev && mk_src_a != 2'd3 && mk_pl_a[15:12] == 4'd1) begin btn <= mk_pl_a[3:0] | {mk_pl_a[4], 3'b0}; btn_ev <= 1'b1; end
+    end
+    wire [2:0] fresh = 3'b111;
+`else
     reg [6:0]  st_sig [0:2];
     reg [11:0] st_life [0:2];            // ms left of the last marker's 3 s
-    reg [3:0]  btn; reg btn_ev;
     integer k;
     always @(posedge clk) begin
         btn_ev <= 1'b0;
@@ -83,6 +94,7 @@ module hq_ui #(parameter CLK_HZ = 33750000) (
         end
     end
     wire [2:0] fresh = {st_life[2] != 12'd0, st_life[1] != 12'd0, st_life[0] != 12'd0};
+`endif
     // ---- Tang S2: SELECT (short) / SELECT held (0.6 s) ----
     reg [1:0] s2s; reg [9:0] s2_ms; reg s2_long_done; reg s2_ev; reg [3:0] s2_btn;
     always @(posedge clk) begin
@@ -99,7 +111,9 @@ module hq_ui #(parameter CLK_HZ = 33750000) (
         end
     end
     // ---- state ----
+`ifndef TRI_LITE
     reg [10:0] toast_ms;
+`endif
     reg [9:0]  sec_ms; reg [3:0] m1, m0, s1, s0;   // recording time, decimal digits
     wire       ev = btn_ev | s2_ev;
     wire [3:0] b  = btn_ev ? btn : s2_btn;
@@ -115,10 +129,15 @@ module hq_ui #(parameter CLK_HZ = 33750000) (
             dvr <= 1'b0; mode <= 2'd2;
 `else
             dvr <= 1'b0; mode <= 2'd1;
-`endif channel <= 6'd8; link_on <= 1'b0; toast_ms <= 11'd0;
+`endif channel <= 6'd8; link_on <= 1'b0;
+`ifndef TRI_LITE
+            toast_ms <= 11'd0;
+`endif
             sec_ms <= 10'd0; {m1, m0, s1, s0} <= 16'd0;
         end else begin
+`ifndef TRI_LITE
             if (ms && toast_ms != 11'd0) toast_ms <= toast_ms - 11'd1;
+`endif
             if (!(dvr && ds2 == 2'd2)) begin sec_ms <= 10'd0; {m1, m0, s1, s0} <= 16'd0; end
             else if (ms) begin
                 if (sec_ms == 10'd999) begin
@@ -145,24 +164,44 @@ module hq_ui #(parameter CLK_HZ = 33750000) (
                 if (hold) mode <= mode == 2'd0 ? 2'd1 : 2'd0;
 `endif
                 else if (sel) dvr <= ~dvr;
-                else if (up) begin channel <= channel == 6'd47 ? 6'd0 : channel + 6'd1; toast_ms <= 11'd2000; end
-                else if (dn) begin channel <= channel == 6'd0 ? 6'd47 : channel - 6'd1; toast_ms <= 11'd2000; end
+                else if (up) begin channel <= channel == 6'd47 ? 6'd0 : channel + 6'd1;
+`ifndef TRI_LITE
+                    toast_ms <= 11'd2000;
+`endif
+                end
+                else if (dn) begin channel <= channel == 6'd0 ? 6'd47 : channel - 6'd1;
+`ifndef TRI_LITE
+                    toast_ms <= 11'd2000;
+`endif
+                end
             end
         end
     end
     // ---- renderer: one cell per clock ----
+`ifndef TRI_LITE
     reg [15:0] freq [0:47];
 `include "osd_freq.vh"
+`endif
     reg [10:0] ra; reg [6:0] rc; reg [4:0] rr;
-    reg [6:0] c1; reg [4:0] r1; reg [10:0] wa1; reg [15:0] fq;
+    reg [6:0] c1; reg [4:0] r1; reg [10:0] wa1;
+`ifndef TRI_LITE
+    reg [15:0] fq;
+`endif
     always @(posedge clk) begin
         ra <= (rst || ra == 11'd1319) ? 11'd0 : ra + 11'd1;
         if (rst || ra == 11'd1319) begin rc <= 7'd0; rr <= 5'd0; end
         else if (rc == 7'd65) begin rc <= 7'd0; rr <= rr + 5'd1; end else rc <= rc + 7'd1;
-        c1 <= rc; r1 <= rr; wa1 <= ra; fq <= freq[channel];
+        c1 <= rc; r1 <= rr; wa1 <= ra;
+`ifndef TRI_LITE
+        fq <= freq[channel];
+`endif
     end
     function [7:0] digit; input [3:0] d; digit = 8'd48 + d; endfunction
+`ifdef TRI_LITE
+    wire       toast = 1'b1;                         // the channel pill stays lit
+`else
     wire       toast = toast_ms != 11'd0;
+`endif
     wire       rec_on = dvr && ds2 == 2'd2, rec_err = dvr && (ds2 == 2'd0 || ds2 == 2'd3);
     // REC pill text from column 3: "REC  m:ss" / "No card" / "Card err"
     function [6:0] errc; input [3:0] i; input e; reg [8*8-1:0] s; begin
@@ -181,7 +220,9 @@ module hq_ui #(parameter CLK_HZ = 33750000) (
                                channel[5:3] == 3'd3 ? "E" : channel[5:3] == 3'd4 ? "F" : "L";
                     7'd1: ch = digit({1'b0, channel[2:0]} + 4'd1);
                     7'd3: ch = G_MID;
+`ifndef TRI_LITE
                     7'd5: ch = digit(fq[15:12]); 7'd6: ch = digit(fq[11:8]); 7'd7: ch = digit(fq[7:4]); 7'd8: ch = digit(fq[3:0]);
+`endif
                     default: ch = SP;
                 endcase
             end
@@ -217,8 +258,12 @@ module hq_ui #(parameter CLK_HZ = 33750000) (
                 ch = bk == 2'd0 ? "A" : bk == 2'd1 ? "B" : "C"; fg = fresh[bk] && bk <= mode ? WHITE : GREY;
             end else if (fi == 7'd3 || fi == 7'd7 || fi == 7'd11) begin
                 fg = fresh[bk] && bk <= mode ? WHITE : GREY;
+`ifdef TRI_LITE
+                ch = bk <= mode ? G_BARS + 7'd4 : G_BARS;          // no signal measure: a fused C5 shows full bars, the others empty
+`else
                 ch = !fresh[bk] ? G_BARS : st_sig[bk] >= 7'd88 ? G_BARS + 7'd4 : st_sig[bk] >= 7'd63 ? G_BARS + 7'd3 :
                      st_sig[bk] >= 7'd38 ? G_BARS + 7'd2 : st_sig[bk] >= 7'd13 ? G_BARS + 7'd1 : G_BARS;
+`endif
             end else ch = SP;
 `ifndef TRI_TRIDVR
         end else if (r1 == 5'd18 && c1 >= 7'd51 && c1 <= 7'd62) begin                      // logo

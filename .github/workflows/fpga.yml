@@ -60,7 +60,7 @@ jobs:
         run: python fpga/sim/run_ans_tb.py
         env: { C5VRX_RESEARCH: "${{ github.workspace }}/C5VRX/research" }
       - name: OSD, pixel for pixel (menu build and HQ DVR build)
-        run: python fpga/sim/run_osd_tb.py && python fpga/sim/run_osd_tb.py --hdmi && python fpga/sim/run_osd_tb.py --hq && python fpga/sim/run_osd_tb.py --tridvr
+        run: python fpga/sim/run_osd_tb.py && python fpga/sim/run_osd_tb.py --hdmi && python fpga/sim/run_osd_tb.py --hq && python fpga/sim/run_osd_tb.py --tridvr && python fpga/sim/run_osd_tb.py --tridvr --lite
       - name: Validate PAL/NTSC field qualification and continuous HDMI raster
         run: python fpga/sim/run_field_timing_tb.py
       - name: LCD raster through video lock and standard changes

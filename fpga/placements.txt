@@ -10,3 +10,4 @@ hdmi-dvr      3:0.8
 hdmi90        3:0.8
 lcd-debug     default
 hdmi-debug    3:0.8
+lcd-tridvr    3:0.8

@@ -131,6 +131,15 @@ module tri_top (
 `else
     marker_rx u_mkc (.clk(a_gclk), .rst(rst), .raw({c_al[7:5], c_al[3:1]}),   .raw_d(c_m), .valid_d(vc), .ev(ev_c), .payload(pl_c), .count());
 `endif
+`ifdef TRI_LITE
+    // LCD-TRIDVR: only C5 A's markers reach the UI (its three buttons, the channel at start-up):
+    // no per-C5 queue, so C5 B and C's payload decode is left out. Their IQ delay and valid flags stay.
+    reg        mk_tog = 1'b0; reg [1:0] mk_src = 2'd3; reg [15:0] mk_pl = 16'd0;
+    always @(posedge a_gclk) begin
+        if (rst) begin mk_tog <= 1'b0; mk_src <= 2'd3; mk_pl <= 16'd0; end
+        else if (ev_a) begin mk_tog <= ~mk_tog; mk_src <= 2'd0; mk_pl <= pl_a; end
+    end
+`else
     reg        mk_tog = 1'b0; reg [1:0] mk_src = 2'd3; reg [15:0] mk_pl = 16'd0;
     // Queue one outstanding marker per C5. Simultaneous acknowledgements
     // must survive, with enough spacing for the toggle crossing into clk_lcd.
@@ -154,6 +163,7 @@ module tri_top (
             end
         end
     end
+`endif
     // ---- Signal page switches (menu, LCD clock) into the IQ clock: {noise filter, -, -, adapt, -, keep lock} ----
     wire [5:0] sg_l; reg [5:0] sg_m, sg_a;
     assign sg_l[1] = 1'b0; assign sg_l[4:3] = 2'd0;
@@ -195,6 +205,10 @@ module tri_top (
     localparam HAS_DVR = 1;
     // link log (menu Record: On / Log): the newest marker values per C5 (C/N,
     // flags bits 0..3, signal; fpga_link.h types 3, 4, 6) and the receiver's state
+`ifdef TRI_LITE
+    // no link log in this build (the UI never asks for it): the record's data are constant
+    wire [135:0] lg_data = 136'd0;
+`else
     reg [23:0] mkv [0:2];                  // per C5 {signal 8, flags 4, C/N 12}
     integer mi; initial for (mi = 0; mi < 3; mi = mi + 1) mkv[mi] = 24'd0;
     wire [2:0]  mk_ev = {ev_c, ev_b, ev_a};
@@ -212,6 +226,7 @@ module tri_top (
                             sync_q,                                            // 4, 5
                             fields_real, 1'b1, c_alive, b_alive, en_c, en_b, locked, pal, // 3: flags (bit 6: Rescue PLL, always)
                             lg_w};                                             // 0 .. 2: weights A, B, C
+`endif
     dvr_hq u_dvr (.clk(a_gclk), .rst(rst), .rec(dvr_l), .lg(lg_l), .lg_data(lg_data), .d_valid(d_valid), .d_x(d_x), .d_line(d_line), .d_y(d_y), .d_cb(d_cb),
                   .d_cr(d_cr), .d_fstart(d_fstart), .d_parity(d_parity), .pal(pal), .sd_cs(sd_cs), .sd_sck(sd_sck), .sd_mosi(sd_mosi),
                   .sd_miso(sd_miso), .state(dvr_state), .qi(), .fields(), .dropped(),

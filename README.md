@@ -167,7 +167,11 @@ starts later than the screen.
 - **Channel**: all 48 (R, A, B, E, F, L); the pill lights up after a change.
 - **Mode**: how many C5s are fused: Single (A), Diversity (A + B, IQ fusion)
   or Triversity (A + B + C, IQ fusion). C5s left out keep running and show
-  Idle; the live view greys them out.
+  Idle; the live view greys them out. Bottom left, the live view shows each
+  C5's share of the combined signal as a bar (15 steps over three cells, on a
+  faint track): blue while it is mixed in, amber when the failover hands the
+  picture to that one C5, a grey letter for a C5 that gets nothing or is not
+  heard.
 - **Scan**: every channel 0.5 s, picks the one with the best sync.
 - **Record**: Off -> On (video + link log) -> Log (link log only) -> Off;
   No card, Ready, the recording time, Log, Card err. The link log: every

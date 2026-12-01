@@ -44,6 +44,9 @@ CAP_L, CAP_R, C_TL, C_TR, C_BL, C_BR, DIV, DOT, CHEV_L, CHEV_R, ARR_U, ARR_D = r
 BARS0 = 13                                   # 13..17: signal 0..4 bars
 SEG_ON, SEG_OFF, MIDDOT, CHECK = range(18, 22)
 LOGO0, LOGO_N, LOGO_BLUE = 22, 10, 4   # 22..31: the C5VRX logo, 10 cells (C5 in 0..3)
+# mix bars (menu.v TRI_MIXBARS): one cell of a receiver's bar filled 0..5 fifths,
+# on a faint track; printable codes no OSD text uses, and 127
+MIXBAR = [ord('$'), ord('@'), ord('^'), ord('`'), ord('#'), 127]
 LOGO = HERE.parent.parent / 'docs' / 'c5vrx_logo.png'
 
 FREQS = [5658, 5695, 5732, 5769, 5806, 5843, 5880, 5917, 5865, 5845, 5825, 5805, 5785, 5765, 5745, 5725,
@@ -172,6 +175,15 @@ def glyphs():
     for code in range(128):
         if LOGO0 <= code < LOGO0 + LOGO_N:
             img = tiles[code - LOGO0]
+        elif code in MIXBAR:
+            n = MIXBAR.index(code)
+            img = Image.new('L', (CW, CH), 0)
+            d = ImageDraw.Draw(img)
+            y0, y1 = CH // 2 - 3, CH // 2 + 2                  # a 6-pixel strip in the cell's middle
+            d.rectangle((0, y0, CW - 1, y1), fill=85)            # the track: coverage 1
+            w = round(CW * n / 5)
+            if w:
+                d.rectangle((0, y0, w - 1, y1), fill=255)        # the fill: coverage 3
         elif 32 <= code < 127:
             img = Image.new('L', (CW, CH), 0)
             ImageDraw.Draw(img).text((0, -2), chr(code), font=f, fill=255)

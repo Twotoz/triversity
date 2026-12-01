@@ -12,7 +12,7 @@ module tb_chroma_burst;
     real phase, phase_step, value, hue_error;
 
     chroma dut (.clk(clk), .rst(rst), .code(code), .hc(hc), .pal(1'b0),
-                .line_sync(1'b1), .y8u(), .ug(u), .vg(v));
+                .line_sync(1'b1), .vhold(1'b0), .y8u(), .ug(u), .vg(v));
 
     initial begin
         if (!$value$plusargs("ppm=%d", ppm)) ppm = 100;

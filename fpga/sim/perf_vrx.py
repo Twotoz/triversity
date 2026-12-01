@@ -90,8 +90,8 @@ def table2(args):
     n = 600000
     ys, ire, region = channel(seed, cn, 0, 'equal', n)
     codes = np.asarray(mrc3_model.run([mrc3_model.to_raw3(y[0]) for y in ys], disc=True), np.int64)
-    _, hc, pal = C.line_starts(codes)
-    Y, _, _ = C.hw_decode(codes, hc, pal)
+    _, hc, pal, vhold = C.line_starts(codes, include_vhold=True)
+    Y, _, _ = C.hw_decode(codes, hc, pal, vhold=vhold)
     Yf, lev = C.ans(Y, hc)
     truth = sg.filtfilt(sg.firwin(121, 3.0e6, fs=40e6), 1, ire)
     k0 = 400000   # after the level has settled (one step per 64 lines)

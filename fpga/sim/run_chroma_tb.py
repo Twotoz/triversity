@@ -23,13 +23,14 @@ def check_burst_recovery():
             subprocess.run(['vvp', '-n', exe, f'+ppm={ppm}'], check=True)
 
 
-def compare_rtl(label, codes, hc, pal, line_sync, k0, k1):
-    Y, U, V = C.hw_decode(codes[:k1], hc[:k1], pal[:k1], line_sync[:k1])
+def compare_rtl(label, codes, hc, pal, line_sync, k0, k1, vhold=None):
+    vhold = np.zeros_like(hc) if vhold is None else vhold
+    Y, U, V = C.hw_decode(codes[:k1], hc[:k1], pal[:k1], line_sync[:k1], vhold=vhold[:k1])
     with tempfile.TemporaryDirectory() as t:
         t = Path(t)
         stop = k1 + LAT + 2
         (t / 'code.hex').write_text('\n'.join(f'{c:02x}' for c in codes[:stop]) + '\n')
-        hcpal = (line_sync[:stop] << 13) | (pal[:stop] << 12) | hc[:stop]
+        hcpal = (vhold[:stop] << 14) | (line_sync[:stop] << 13) | (pal[:stop] << 12) | hc[:stop]
         (t / 'hcpal.hex').write_text('\n'.join(f'{h:04x}' for h in hcpal) + '\n')
         subprocess.run(['iverilog', '-g2012', *rtl_.inc(), '-o', str(t / 'tb'), str(HERE / 'tb_chroma.v'),
                         *rtl_.src('chroma.v')], check=True)
@@ -111,7 +112,13 @@ def main():
     codes, hc, pal = z['codes'], z['hc'], z['pal']
     n = len(codes)
     line_sync = z['line_sync'] if 'line_sync' in z else np.ones_like(hc)
-    compare_rtl(std, codes, hc, pal, line_sync, n - 700000, n - 400000)
+    vhold = z['vhold'] if 'vhold' in z else None
+    if vhold is None:   # a cache from before vid_sync's vertical-interval hold: rebuild it
+        cache.unlink()
+        subprocess.run([sys.executable, str(HERE.parent / 'model' / 'chroma_model.py'), std, '20'], check=True)
+        z = np.load(cache)
+        codes, hc, pal, line_sync, vhold = z['codes'], z['hc'], z['pal'], z['line_sync'], z['vhold']
+    compare_rtl(std, codes, hc, pal, line_sync, n - 700000, n - 400000, vhold)
 
 
 if __name__ == '__main__':

@@ -97,8 +97,9 @@ def chain(std, ire, cn, seed=7):
     return np.asarray(mrc3_model.run([mrc3_model.to_raw3(y[0]) for y in ys], disc=True), np.int64)
 
 
-def line_starts(codes, *, include_sync=False):
-    """RTL vid_sync line records, hc and pal per clock, plus line sync if requested."""
+def line_starts(codes, *, include_sync=False, include_vhold=False):
+    """RTL vid_sync line records, hc and pal per clock, plus line sync and the
+    vertical-interval hold (chroma's vhold) if requested."""
     with tempfile.TemporaryDirectory() as t:
         t = Path(t)
         (t / 'code.hex').write_text('\n'.join(f'{c:02x}' for c in codes) + '\n')
@@ -109,12 +110,15 @@ def line_starts(codes, *, include_sync=False):
         jumps = np.loadtxt(t / 'hc.txt', dtype=np.int64, ndmin=2)
     hc = np.zeros(len(codes), np.int64); pal = np.zeros(len(codes), np.int64)
     line_sync = np.zeros(len(codes), bool)
-    for i, (k, h, p, sync) in enumerate(jumps):
+    vhold = np.zeros(len(codes), np.int64)
+    for i, (k, h, p, sync, vh) in enumerate(jumps):
         k = max(k, 0)
         end = jumps[i + 1][0] if i + 1 < len(jumps) else len(codes)
         hc[k:end] = h + np.arange(end - k); pal[k:end] = p
         line_sync[k:end] = sync
-    return (ls, hc, pal, line_sync) if include_sync else (ls, hc, pal)
+        vhold[k:end] = vh
+    out = (ls, hc, pal) + ((line_sync,) if include_sync else ()) + ((vhold,) if include_vhold else ())
+    return out
 
 
 def decode(codes, ls, std, luma_len=3, gain=0.25, box_mult=2, vavg=True):
@@ -203,12 +207,14 @@ def main():
     if cache.exists():
         z = np.load(cache); codes, ls, hc, palk = z['codes'], z['ls'], z['hc'], z['pal']
         line_sync = z['line_sync'] if 'line_sync' in z else None
+        vhold = z['vhold'] if 'vhold' in z else None
     else:
         ire, region = source(std, rgb)
         codes = chain(std, ire, cn)
-        ls, hc, palk, line_sync = line_starts(codes, include_sync=True)
-        cache.parent.mkdir(exist_ok=True); np.savez(cache, codes=codes, ls=ls, hc=hc, pal=palk, line_sync=line_sync)
-    img = hw_image(codes, hc, palk, ls, std, line_sync) if '--hw' in sys.argv else field_image(decode(codes, ls, std), pal)
+        ls, hc, palk, line_sync, vhold = line_starts(codes, include_sync=True, include_vhold=True)
+        cache.parent.mkdir(exist_ok=True)
+        np.savez(cache, codes=codes, ls=ls, hc=hc, pal=palk, line_sync=line_sync, vhold=vhold)
+    img = hw_image(codes, hc, palk, ls, std, line_sync, vhold) if '--hw' in sys.argv else field_image(decode(codes, ls, std), pal)
     out = HERE.parent / 'build'; out.mkdir(exist_ok=True)
     tag = '_hw' if '--hw' in sys.argv else ''
     Image.fromarray((np.repeat(img, 2, 0) * 255).astype(np.uint8)).save(out / f'colour_{std}{tag}.png')
@@ -246,11 +252,13 @@ def sat(x, bits):
     return max(lo, min(hi, x))
 
 
-def hw_decode(codes, hc, pal, line_sync=None, *, adaptive_bw=True, subtract_mono=True, return_muted=False):
+def hw_decode(codes, hc, pal, line_sync=None, *, adaptive_bw=True, subtract_mono=True, return_muted=False, vhold=None):
     """Per clock: Y8u (8-code-sum units, offset like vid_sync's y), Ug, Vg (gray
     units, V sign-corrected). Disable adaptive_bw for the pre-#27 baseline,
     or subtract_mono to evaluate bypassing chroma subtraction while muted.
-    return_muted also returns the mask used by vid_sync's line averaging."""
+    return_muted also returns the mask used by vid_sync's line averaging.
+    vhold (per clock, vid_sync's vertical interval, taken at hc 100): on such
+    a line the burst loop, burst amplitude and saturation hold."""
     N = len(codes)
     c = codes.astype(np.int64) - 32
     Y8u = np.zeros(N, np.int64); Ug = np.zeros(N, np.int64); Vg = np.zeros(N, np.int64)
@@ -264,6 +272,7 @@ def hw_decode(codes, hc, pal, line_sync=None, *, adaptive_bw=True, subtract_mono
     good_bursts = held_lines = step_votes = step_angle = 0
     porch_noise = saturation = recovery = 0
     phase_ok = False
+    vh = False
     # streaming filter state
     hist_pu = [0] * 24; hist_pv = [0] * 24; hist_u1 = [0] * 24; hist_v1 = [0] * 24
     u1 = v1 = u2 = v2 = 0
@@ -288,6 +297,8 @@ def hw_decode(codes, hc, pal, line_sync=None, *, adaptive_bw=True, subtract_mono
         synced = line_sync is None or line_sync[k]
         if p != previous_pal:
             saturation = recovery = 0
+        if h == 100:
+            vh = vhold is not None and bool(vhold[k])
         if h == 335:
             porch_noise = 0
         elif 336 <= h < 368 and k >= 2:
@@ -301,6 +312,7 @@ def hw_decode(codes, hc, pal, line_sync=None, *, adaptive_bw=True, subtract_mono
             xq = sat(asr(-BQ, 2), 16); yq = sat(asr(BI, 2), 16)
             ax, ay = abs(xq), abs(yq)
             amp = max(ax, ay) + (min(ax, ay) >> 1)
+        if h == be and not vh:
             theta = m2.cordic_angle(xq, yq, ATAN); theta_at = k + CORDIC_LAT
             # PAL: the mean of this burst and the one before points along -U
             theta_avg = m2.cordic_angle(asr(xq + xp, 1), asr(yq + yp, 1), ATAN)
@@ -310,7 +322,7 @@ def hw_decode(codes, hc, pal, line_sync=None, *, adaptive_bw=True, subtract_mono
                 xp, yp = xq, yq
             valid_previous, previous_pal = burst_ok, p
         corr = 0
-        if h == be + EV and theta_at <= k:
+        if h == be + EV and theta_at <= k and not vh:
             angle = theta_avg if p else theta
             err = ((angle + 32768) & 0xFFFF) - 32768
             far_phase = abs(err) > 8192
@@ -346,7 +358,7 @@ def hw_decode(codes, hc, pal, line_sync=None, *, adaptive_bw=True, subtract_mono
                 A += asr((amp if valid_burst else 0) - A, 3)
                 kill = not valid_burst or A < threshold
                 G = 0 if kill else (K_P if p else K_N) // A
-        if h == 400:
+        if h == 400 and not vh:
             if not synced or kill or not valid_burst:
                 saturation = recovery = 0
             elif not phase_ok or amp < porch_noise * 16:
@@ -405,10 +417,10 @@ def rgb565(Yg, U, V):
     return (cl(R) >> 3) << 11 | (cl(Gc) >> 2) << 5 | (cl(B) >> 3)
 
 
-def hw_image(codes, hc, pal, ls, std, line_sync=None):
+def hw_image(codes, hc, pal, ls, std, line_sync=None, vhold=None):
     """The last full field from hw_decode, sampled like vid_sync's pixels
     (levels measured from Y8u per line; PAL U/V averaged with the line before)."""
-    Y8u, Ug, Vg, muted = hw_decode(codes, hc, pal, line_sync, return_muted=True)
+    Y8u, Ug, Vg, muted = hw_decode(codes, hc, pal, line_sync, return_muted=True, vhold=vhold)
     p = std == 'PAL'
     hstart, act = (467, 2012) if p else (423, 2036)     # vid_sync HSTART_V / ACT_V (+12: from the true edge)
     lines = {}

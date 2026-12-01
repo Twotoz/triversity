@@ -8,6 +8,8 @@ module align_bc #(parameter HAS_C = 1) (
     input  wire       clk_a,
     input  wire       rst_a,
     input  wire       ref_lost,              // independent evidence of an A fade; keep the FIFO moving
+    input  wire       ref_weak,              // A's quality poor or clearly under another branch: a missing
+                                             // peak is A's noise, not a bad delay; hold the branch
     input  wire [7:0] raw_a,                // current A sample (clk_a)
     output wire [7:0] raw_a_d,              // A delayed to the centre of the search range
     output wire [7:0] raw_b, raw_c,
@@ -286,7 +288,7 @@ module align_bc #(parameter HAS_C = 1) (
                     short_searches[k] <= full_search ? 0 : short_searches[k] + 1'b1;
                     if (full_search && clear_peak && delay_ok && confirmed)
                         previous_delay[k] <= desired_delay[5:0];
-                end else begin
+                end else if (!ref_weak) begin
                     misses[k] <= misses[k] + 1'b1;
                     if (misses[k] == 2) begin
                         en[k] <= 0; positioned[k] <= 0; quiet[k] <= 11'd2047;

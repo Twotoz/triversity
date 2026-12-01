@@ -43,6 +43,8 @@ jobs:
         env: { C5VRX_RESEARCH: "${{ github.workspace }}/C5VRX/research" }
       - name: Asymmetric RF failover
         run: python fpga/sim/run_fade_failover_tb.py
+      - name: Range edge, A and C in noise, B carries at 0 dB
+        run: python fpga/sim/run_edge_failover_tb.py --db=0
       - name: B / C alignment with independent timing and carrier offsets
         run: python fpga/sim/run_align_tb.py
       - name: Markers

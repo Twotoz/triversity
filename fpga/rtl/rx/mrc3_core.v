@@ -128,6 +128,7 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
     input  wire       va, vb, vc,   // per sample, with raw_*
     output reg  [5:0] code,         // the Rescue PLL's code (the only demodulator)
     output wire       ref_lost,
+    output wire       ref_weak,      // align_bc: A poor or clearly worse than the best other branch
     output wire [23:0] wts          // logger: the weights in use {C, B, A}
 );
     reg [7:0] g_rom   [0:255];
@@ -297,50 +298,93 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
         endcase
     end
 
-    // Per-branch quality from the weight engine's scale-free M4/M2^2.
-    // Maintain a deadband and require persistent evidence before re-entry.
-    // This detects envelope variability, not absolute power or guaranteed RF validity.
+    // Per-branch quality from the weight engine's scale-free M4/M2^2 (rq =
+    // 256 x M4/M2^2: 256 a constant envelope, 512 Gaussian noise). FM plus
+    // noise at C/N rho gives (rho^2 + 4 rho + 2) / (rho + 1)^2: +6 dB 348,
+    // +3 dB 398, 0 dB 448, -3 dB 484. A branch is usable down to about 0 dB
+    // (good at rq <= 440, bad from 470). The old 360 / 400 marks needed about
+    // +5 dB: at the range edge (walks 2026-11-30: A and C at -3 dB, B +1 .. +5)
+    // nothing took over while B's alignment to A's noise had dropped B.
+    // A also hands over when it is clearly worse than the best other branch
+    // (more than 40 rq, a few dB, for 12 of 15 snapshots), not only when it
+    // is lost: a weak reference otherwise rotates a strong B by its noise.
     wire [2:0] good;
+    wire       a_worse;
+    reg  [9:0] rq_s [0:2];
     generate if (FAILOVER) begin : quality
         reg [3:0] score [0:2];
         reg [2:0] stable;
+        reg [3:0] rel;
+        reg       worse;
         integer b;
+        wire [9:0] rq_q = m2j >= 16'd2048 ? rq : 10'd511;
+        wire [9:0] other = !avail_c || !HAS_C || (avail_b && rq_s[1] <= rq_s[2]) ? rq_s[1] : rq_s[2];
+        wire       others = avail_b || (HAS_C && avail_c);
+        wire signed [9:0] rq_d = $signed(rq_q) - $signed(rq_s[wj]);
         always @(posedge clk) begin
             if (rst) begin
                 score[0] <= 4'd8;
                 score[1] <= 4'd0;
                 score[2] <= 4'd0;
+                rq_s[0] <= 10'd511; rq_s[1] <= 10'd511; rq_s[2] <= 10'd511;
+                rel <= 4'd0;
             end else if (st == S_STORE) begin
-                if (rq <= 10'd360 && m2j >= 16'd2048) begin
+                // averaged over rounds (1/8): one round's rq of noise (380-460 at
+                // 3-bit IQ) overlaps FM at 0 dB (370-435); the mean separates them
+                rq_s[wj] <= rq_s[wj] + {{3{rq_d[9]}}, rq_d[9:3]};
+                if (rq <= 10'd440 && m2j >= 16'd2048) begin
                     if (!(&score[wj])) score[wj] <= score[wj] + 1'b1;
-                end else if (rq >= 10'd400 || m2j < 16'd2048) begin
+                end else if (rq >= 10'd470 || m2j < 16'd2048) begin
                     if (score[wj] != 0) score[wj] <= score[wj] - 1'b1;
+                end
+                // A against the best other branch, once a round (B, C from the last
+                // one), on the round averages: a noise A jitters (rq 380-460) about
+                // a weak B's mean. Back to A at once when A is clearly strong this
+                // round (rq <= 300, about +10 dB: noise never gets there).
+                if (wj == 2'd0) begin
+                    if (others && rq_q <= 10'd300 && rq_q <= other + 10'd16) rel <= 4'd0;
+                    else if (others && rq_s[0] > other + 10'd16) begin
+                        if (!(&rel)) rel <= rel + 1'b1;
+                    end else if (!others || rq_s[0] <= other) begin
+                        if (rel != 0) rel <= rel - 1'b1;
+                    end
                 end
             end
             if (rst) stable <= 3'b001;
             else for (b = 0; b < 3; b = b + 1)
                 if (score[b] >= 4'd12) stable[b] <= 1'b1;
                 else if (score[b] <= 4'd3) stable[b] <= 1'b0;
+            if (rst) worse <= 1'b0;
+            else if (rel >= 4'd12) worse <= 1'b1;
+            else if (rel <= 4'd3) worse <= 1'b0;
         end
         assign good = stable;
+        assign a_worse = worse;
     end else begin : no_quality
         assign good = 3'b001;
+        assign a_worse = 1'b0;
     end endgenerate
 
     // ---- S4: combine ------------------------------------------------------------------
     reg signed [23:0] zi4, zq4;
-    wire raw_b_ok = avail_b && v3[1] && good[1];
-    wire raw_c_ok = HAS_C && avail_c && v3[2] && good[2];
-    assign ref_lost = FAILOVER && !good[0] &&
-        ((avail_b && good[1]) || (HAS_C && avail_c && good[2]));
+    // When A is clearly worse than the best other branch the better one is
+    // taken whatever its absolute quality (near 0 dB rq jitters around any
+    // fixed mark and fell back to A's noise).
+    wire raw_b_ok = avail_b && v3[1] && (good[1] || a_worse);
+    wire raw_c_ok = HAS_C && avail_c && v3[2] && (good[2] || a_worse);
+    assign ref_lost = FAILOVER && (a_worse ||
+        (!good[0] && ((avail_b && good[1]) || (HAS_C && avail_c && good[2]))));
     assign poor_a = ref_lost;
+    assign ref_weak = FAILOVER && (!good[0] || a_worse);
     // During a short A marker the existing rotated, aligned branches can
     // still carry the picture. If A loses RF, its rotations are unreliable;
     // select a proven B or C directly while A-based alignment reacquires.
     wire need_backup = FAILOVER && (poor_a ||
         (!v3[0] && !(en_b && v3[1]) && !(HAS_C && en_c && v3[2])));
     reg [1:0] source4;
-    wire select_b = need_backup && raw_b_ok && (source4 != 2'd2 || !raw_c_ok);
+    // the better of B and C (the lower rq), with a margin against toggling
+    wire b_better = source4 == 2'd2 ? rq_s[1] + 10'd24 < rq_s[2] : rq_s[1] <= rq_s[2] + 10'd24;
+    wire select_b = need_backup && raw_b_ok && (!raw_c_ok || b_better);
     wire select_c = need_backup && raw_c_ok && !select_b;
     wire [1:0] source_n = select_b ? 2'd1 : select_c ? 2'd2 : 2'd0;
     reg signed [4:0] backup_i3, backup_q3, c_i3_raw, c_q3_raw, cb_i2, cb_q2, cc_i2, cc_q2;

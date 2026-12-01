@@ -335,6 +335,13 @@ module vid_sync (
     reg  [21:0] nacc = 22'd0;
     reg  [5:0]  nln = 6'd0;
     reg  [1:0]  nlev = 2'd0;
+    // Denoise (with the Noise filter on): a vertical recursive filter in the
+    // pixel stage. Each pixel moves toward the filtered pixel above it (same
+    // field): luma by 1/2 (more makes vertical streaks) while they differ by less than
+    // a threshold from the porch noise; NTSC U, V by 1/2 below a colour step.
+    // Edges (larger steps) pass unfiltered. ntv: the porch noise of the last
+    // 64 lines at 4x the resolution of nhi. PAL keeps its two-line average.
+    reg  [7:0]  ntv = 8'd0;
     wire [1:0] ylevel = nlev;
     assign ans_lev = nlev;
     reg  [12:0] yacc = 13'd0;
@@ -354,19 +361,29 @@ module vid_sync (
             nln <= nln + 6'd1;
             if (nln == 6'd63) begin
                 nacc <= 22'd0;
+                ntv <= |nacc[21:19] ? 8'd255 : nacc[18:11];
                 // one step toward the level of the noise
                 if (ntgt > nlev) nlev <= nlev + 2'd1; else if (ntgt < nlev) nlev <= nlev - 2'd1;
             end
         end
-        if (rst) begin nacc <= 22'd0; nln <= 6'd0; nlev <= 2'd0; end
+        if (rst) begin nacc <= 22'd0; nln <= 6'd0; nlev <= 2'd0; ntv <= 8'd0; end
     end
     reg        p_tick, p_show, p_row0;
     reg  [9:0] p_px, p_y;
     reg  signed [9:0] p_u, p_v;
-    reg  [19:0] uvp [0:1023];                // U, V of the line above
-    integer ui; initial for (ui = 0; ui < 1024; ui = ui + 1) uvp[ui] = 20'd0;
-    reg  [19:0] uvq;
-    wire signed [10:0] yd = $signed({1'b0, p_y}) - $signed({2'b0, porch});
+    reg  [31:0] uvp [0:1023];                // Y (2 fraction bits), U, V of the line above
+    integer ui; initial for (ui = 0; ui < 1024; ui = ui + 1) uvp[ui] = 32'd0;
+    reg  [31:0] uvq;
+    // denoise, luma: threshold 3 ntv - 3 (at least 2) in y units, x4 here
+    wire [9:0]  dn_t = ntv >= 8'd2 ? {ntv, 1'b0} + {2'd0, ntv} - 10'd3 : 10'd2;
+    wire [11:0] ycur = {p_y, 2'b0}, yab = uvq[31:20];
+    wire signed [12:0] ydv = $signed({1'b0, yab}) - $signed({1'b0, ycur});
+    wire [11:0] yadf = ydv[12] ? -ydv[11:0] : ydv[11:0];
+    wire        ynear = ans && yadf <= {dn_t, 2'b0};
+    wire signed [12:0] ystp = ydv >>> 1;
+    wire [11:0] yflt = ynear ? ycur + ystp[11:0] : ycur;     // stored for the next line
+    wire [9:0]  p_yd = yflt[11:2] + {9'd0, yflt[1]};
+    wire signed [10:0] yd = $signed({1'b0, p_yd}) - $signed({2'b0, porch});
     wire [35:0] gmp;                                 // on a DSP block
     mul18 u_gm (.a({{7{yd[10]}}, yd}), .b({2'b0, k8}), .y(gmp));
     wire signed [27:0] gm = gmp[27:0];
@@ -377,9 +394,20 @@ module vid_sync (
     // ($signed: a concatenation is unsigned and >>> would shift in zeros)
     wire signed [10:0] usum = $signed({p_u[9], p_u}) + $signed({uq[9], uq});
     wire signed [10:0] vsum = $signed({p_v[9], p_v}) + $signed({vq[9], vq});
+    // NTSC with the Noise filter: recursive (the line above is the filtered one);
+    // at a colour step larger than 32 + 8 ntv the line is stored as it came, so
+    // the next line averages with it as without the filter.
+    wire        crec = ans && !pal;
+    wire signed [10:0] dux = $signed({p_u[9], p_u}) - $signed({uq[9], uq});
+    wire signed [10:0] dvx = $signed({p_v[9], p_v}) - $signed({vq[9], vq});
+    wire [10:0] cdist = (dux[10] ? -dux : dux) + (dvx[10] ? -dvx : dvx);
+    wire        cedge = cdist >= 11'd32 + {ntv, 3'd0};
+    wire signed [10:0] uavg = usum >>> 1;
+    wire signed [10:0] vavg = vsum >>> 1;
+    wire [9:0]  st_u = crec && !cedge ? uavg[9:0] : p_u, st_v = crec && !cedge ? vavg[9:0] : p_v;
     // Do not let the previous line bleed back into a muted line.
-    wire signed [10:0] uo = colour_muted ? 11'sd0 : usum >>> 1;
-    wire signed [10:0] vo = colour_muted ? 11'sd0 : vsum >>> 1;
+    wire signed [10:0] uo = colour_muted ? 11'sd0 : uavg;
+    wire signed [10:0] vo = colour_muted ? 11'sd0 : vavg;
     wire signed [12:0] rr = yg + vo + (vo >>> 3) + (vo >>> 6);
     wire signed [12:0] gg = yg - ((uo >>> 2) + (uo >>> 3) + (uo >>> 6)) - ((vo >>> 1) + (vo >>> 4) + (vo >>> 6));
     wire signed [12:0] bb = yg + (uo <<< 1) + (uo >>> 5);
@@ -515,7 +543,7 @@ module vid_sync (
         uvq <= uvp[px];                // at the tick px is the tick's pixel: uvq holds its line-above U, V next clock
         wr_en <= p_tick && p_show;
         if (p_tick) begin
-            uvp[p_px] <= {p_u, p_v};
+            uvp[p_px] <= {yflt, st_u, st_v};
             wr_addr <= {p_row0, p_px};
             wr_data <= {r8[7:3], g8[7:2], b8[7:3]};
             wr_gray <= y8;

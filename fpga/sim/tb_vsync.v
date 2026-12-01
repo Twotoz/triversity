@@ -24,7 +24,7 @@ module tb_vsync;
         f = $fopen("vs.txt", "w"); fl = $fopen("ls.txt", "w"); fh = $fopen("hc.txt", "w");
         #100 rst = 0;
         for (k = 0; k < n; k = k + 1) begin @(posedge clk); code <= mem[k]; end
-        $display("wide %0d pal %0d locked %0d", u_vs.wide, u_vs.pal, u_vs.locked);
+        $display("wide %0d pal %0d locked %0d ntv %0d nlev %0d", u_vs.wide, u_vs.pal, u_vs.locked, u_vs.ntv, u_vs.nlev);
         $fclose(f); $fclose(fl); $fclose(fh); $finish;
     end
     always @(posedge clk) begin

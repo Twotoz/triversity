@@ -2,6 +2,8 @@
 // 40 MHz domain of C5 A, timed by vid_sync's line counter hc.
 //  - NCO at the subcarrier, sin / cos table, code x sin / cos
 //  - burst I/Q sums over the burst gate, CORDIC angle against the -U axis;
+//    nothing of the burst loop, the burst amplitude or the saturation moves on
+//    a line in the vertical interval (vhold, from vid_sync, taken at hc 100);
 //    (sequential); NTSC: the phase error; PAL: the angle of the mean of two
 //    successive bursts (their +-45 degrees cancel), the V switch from this
 //    burst against that mean;
@@ -23,6 +25,7 @@ module chroma #(
     input  wire [11:0]       hc,
     input  wire              pal,
     input  wire              line_sync,
+    input  wire              vhold,      // vertical interval: hold the burst loop this line
     output reg  [9:0]        y8u,        // luma, sum-of-8-codes units (vid_sync's y)
     output reg  signed [9:0] ug,         // U, V in gray units (255 = 100 IRE), V sign-corrected
     output reg  signed [9:0] vg,
@@ -66,6 +69,8 @@ module chroma #(
     reg signed [17:0] cx, cy; reg [15:0] ang, t_cur; reg [3:0] cn; reg crun;
     reg signed [15:0] xp, yp, xa, ya;
     wire burst_ok;
+    reg  vh = 1'b0;                          // this line is in the vertical interval
+    always @(posedge clk) if (rst) vh <= 1'b0; else if (hc == 12'd100) vh <= vhold;
     wire        c_go = hc == BE + 12'd1 || hc == BE + 12'd12;
     wire signed [15:0] cxi = hc == BE + 12'd1 ? xq : xa, cyi = hc == BE + 12'd1 ? yq : ya;
     // the CORDIC's sums on ADDSUB carry chains (rtl/rx/addsub.v): pre-rotation 0 -/+ v,
@@ -82,7 +87,7 @@ module chroma #(
         if (rst) begin
             xp <= 0; yp <= 0;
             valid_burst <= 0; valid_previous <= 0; previous_pal <= 0;
-        end else if (hc == BE + 12'd1) begin
+        end else if (hc == BE + 12'd1 && !vh) begin
             xa <= ($signed({xq[15], xq}) + $signed({xp[15], xp})) >>> 1;
             ya <= ($signed({yq[15], yq}) + $signed({yp[15], yp})) >>> 1;
             if (burst_ok) begin xp <= xq; yp <= yq; end
@@ -115,7 +120,7 @@ module chroma #(
     wire signed [16:0] err = {t[15], t};
     wire [15:0] dcm = t_cur - ang;
     wire        swp = dcm != 16'd0 && !dcm[15];          // 0 < d < 32768
-    wire        ev = hc == BE + 12'd24;
+    wire        ev = hc == BE + 12'd24 && !vh;
     // NTSC: once tracking, a valid but displaced burst can be interference.
     // Hold the phase, frequency and saturation through isolated outliers.
     // Accept a real phase step after three similar bursts, or reacquire after
@@ -221,7 +226,7 @@ module chroma #(
         if (rst || pal != previous_pal) begin
             saturation <= 0;
             recovery <= 0;
-        end else if (hc == 12'd400) begin
+        end else if (hc == 12'd400 && !vh) begin
             // line_sync qualifies this line's edge and is low again at the
             // start of the next line, until vid_sync sees the next pulse.
             if (!line_sync || kill || !valid_burst) begin

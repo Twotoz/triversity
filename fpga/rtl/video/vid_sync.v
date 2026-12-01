@@ -313,8 +313,15 @@ module vid_sync (
     // ---- colour (chroma.v) and the pixel stage ----
     wire [9:0] cy8u; wire signed [9:0] cug, cvg;
     wire colour_muted;
+    // The vertical interval (equalizing and broad pulses, no colour burst):
+    // chroma holds its burst loop there. Burst-less lines can still pass its
+    // amplitude check with a random phase; eight of them reset the NTSC loop,
+    // which then took ~12 lines to settle and tinted the picture's top rows.
+    // vline 0 is the first broad pulse; the window ends before VSTART and
+    // starts after the last shown row (field_lines once a field was measured).
+    wire vhold = field_lines >= 10'd200 && (vline < 10'd6 || vline + 10'd4 > field_lines);
     chroma u_chroma (.clk(clk), .rst(rst), .code(code), .hc(hc), .pal(pal),
-                     .line_sync(seen && lock >= 4'd8), .y8u(cy8u), .ug(cug), .vg(cvg),
+                     .line_sync(seen && lock >= 4'd8), .vhold(vhold), .y8u(cy8u), .ug(cug), .vg(cvg),
                      .colour_muted(colour_muted));
     // ---- adaptive noise suppression (menu Signal: Noise filter) ----
     // noise: the sum of |Y - Y four clocks before| over hc 320..367 (the flat

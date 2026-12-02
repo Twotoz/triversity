@@ -41,6 +41,7 @@
     <rect x="30" y="271" width="820" height="40" rx="7" fill="#141e27"/>
     <text x="42" y="298" font-size="17" font-weight="700" fill="#edf4f8">HDMI</text>
     <text x="244" y="298" font-size="16">HDMI</text>
+    <circle cx="725" cy="291" r="11" fill="#224941"/><path d="M721 291l3 3 5-6" fill="none" stroke="#a3eee1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
     <text x="385" y="298" font-size="16" fill="#a3eee1">3 C5s</text>
     <text x="499" y="298" font-size="16">Full</text>
     <path d="M637 291h8" stroke="#7c91a1" stroke-width="1.5" stroke-linecap="round"/>

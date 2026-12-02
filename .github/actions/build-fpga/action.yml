@@ -53,7 +53,7 @@ runs:
           lcd) NODVR=1; [ "$DEBUG" = 1 ] || LCDBUF=1; source=triversity.fs; asset=triversity_lcd.fs ;;
           lcd-dvr) TRIDVR=1 NOC=1; source=triversity_dvr.fs; asset=triversity_lcd_dvr.fs ;;
           lcd-tridvr) TRIDVR=1 LITE=1; source=triversity_dvr.fs; asset=triversity_lcd_tridvr.fs ;;
-          hdmi) HDMI=1; NODVR=1; source=triversity_hdmi.fs ;;
+          hdmi) if [ "$DEBUG" = 1 ]; then HDMI=1; NODVR=1; source=triversity_hdmi.fs; else export HDMIBUF=1; source=triversity_hdmibuf.fs; asset=triversity_hdmi.fs; fi ;;
           hdmi-dvr) HDMI=1; TRIDVR=1 NOC=1; source=triversity_dvr_hdmi.fs; asset=triversity_hdmi_dvr.fs ;;
           hdmi90) HDMI90=1; source=triversity_hdmi90.fs ;;
           *) printf 'Unknown FPGA variant: %s\n' "$VARIANT" >&2; exit 2 ;;

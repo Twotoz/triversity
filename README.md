@@ -71,7 +71,7 @@ The LCD and HDMI share the Tang's pins, so choose the build for your screen.
 | LCD | `triversity_lcd.fs` | `NODVR=1 LCDBUF=1` |
 | LCD-DVR | `triversity_lcd_dvr.fs` | `TRIDVR=1 NOC=1` |
 | LCD-TRIDVR (test build) | `triversity_lcd_tridvr.fs` in CI, `triversity_dvr.fs` locally | `TRIDVR=1 LITE=1` |
-| HDMI | `triversity_hdmi.fs` | `HDMI=1 NODVR=1` |
+| HDMI | `triversity_hdmi.fs` (locally `triversity_hdmibuf.fs`) | `HDMIBUF=1` |
 | HDMI-DVR | `triversity_hdmi_dvr.fs` | `TRIDVR=1 HDMI=1 NOC=1` |
 | HDMI90 | `triversity_hdmi90.fs` | `HDMI90=1 NOC=1` |
 | LCD-DEBUG | `triversity_lcd_debug.fs` | `NODVR=1 DEBUG=1` |
@@ -79,8 +79,10 @@ The LCD and HDMI share the Tang's pins, so choose the build for your screen.
 
 </details>
 
-The buffered LCD is ~3 ms behind the camera; HDMI90 up to a field and a frame.
-The others are locked to the camera line by line.
+The buffered LCD is ~3 ms behind the camera; HDMI (480p60 / 576p50 from the field
+buffer, a fixed raster for strict monitors) and HDMI90 up to a field and a frame.
+The others are locked to the camera line by line; a line-by-line HDMI raster
+(`HDMI=1 NODVR=1`, HDMI-DEBUG) puts the field's top wherever the VTX came up.
 
 DVR: the HQ DVR, a colour JPEG of every field to the TF card. The full menu
 does not fit next to it, so the DVR builds have the compact OSD (`hq_ui.v`,

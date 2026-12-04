@@ -408,11 +408,9 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
         ((!good[0] || !iq_usable[0]) && ((usable_b && good[1]) || (usable_c && good[2]))));
     assign poor_a = ref_lost;
     assign ref_weak = FAILOVER && (!good[0] || !iq_usable[0] || a_worse);
-    // During a short A marker the existing rotated, aligned branches can
-    // still carry the picture. If A loses RF, its rotations are unreliable;
-    // select a proven B or C directly while A-based alignment reacquires.
-    wire need_backup = FAILOVER && (poor_a ||
-        (!v3[0] && !(en_b && v3[1]) && !(HAS_C && en_c && v3[2])));
+    // During a short A marker, keep using the aligned mix if a secondary
+    // actually contributes. Otherwise try a proven B or C directly.
+    wire need_backup;
     reg [1:0] source4;
     // the better of B and C (the lower rq), with a margin against toggling
     wire b_better = source4 == 2'd2 ? rq_s[1] + 10'd24 < rq_s[2] : rq_s[1] <= rq_s[2] + 10'd24;
@@ -446,6 +444,8 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
         assign wb_eff = en_b && v3[1] ? w_use[1] : 8'd0;
         assign wc_eff = en_c && v3[2] ? w_use[2] : 8'd0;
     end endgenerate
+    assign need_backup = FAILOVER && (poor_a ||
+        (!v3[0] && !(en_b && wb_eff != 8'd0) && !(HAS_C && en_c && wc_eff != 8'd0)));
     assign wts = source4 == 2'd1 ? 24'h00ff00 : source4 == 2'd2 ? 24'hff0000 :
                  {wc_eff, wb_eff, wa_eff};
     wire [17:0] a_i, a_q;

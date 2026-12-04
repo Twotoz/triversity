@@ -12,6 +12,7 @@ over to B and its video should track the FM source.
 
 The same handover is checked with A stuck at one IQ word and with A's noise
 driven into the quantizer rails. Specify --a-fault to run only one case.
+The default run also checks backup selection during an A marker.
 
     python fpga/sim/run_edge_failover_tb.py [--db=3] [--a-fault=noise|stuck|clipped]
 """
@@ -61,16 +62,28 @@ def inputs(edge_db, a_fault="noise"):
     return fm, valid << 18 | waves[2] << 12 | waves[1] << 6 | waves[0]
 
 
-def rtl_run(work, n):
+def compile_rtl(work):
     exe = work / "tb"
     subprocess.run(["iverilog", "-g2012", *rtl.inc(), "-s", "tb_fade_failover", "-o", str(exe),
                     str(HERE / "tb_fade_failover.v"), *rtl.src("align_bc.v", "mrc3_core.v",
                                                              "cordic_angle.v", "cordic_iter.v", "mul_dsp.v")], check=True)
+    return exe
+
+
+def rtl_run(work, n):
+    exe = compile_rtl(work)
     result = subprocess.run(["vvp", "-n", str(exe), f"+n={n}"], cwd=work, check=True,
                             text=True, capture_output=True)
     samples = [line for line in result.stdout.splitlines() if len(line) == 3]
     assert len(samples) == n
     return np.array([int(line, 16) if "x" not in line.lower() else 0 for line in samples])
+
+
+def check_marker_backup():
+    with tempfile.TemporaryDirectory() as directory:
+        work = Path(directory)
+        exe = compile_rtl(work)
+        subprocess.run(["vvp", "-n", str(exe), "+marker_backup"], cwd=work, check=True)
 
 
 def video_error(words, fm, span):
@@ -105,6 +118,8 @@ def main():
     faults = ("noise", "stuck", "clipped")
     if a_fault is not None and a_fault not in faults:
         sys.exit(f"invalid A fault: {a_fault}")
+    if a_fault is None:
+        check_marker_backup()
     results = [check_edge(edge_db, fault) for fault in (faults if a_fault is None else (a_fault,))]
     ok = all(results)
     print("PASS" if ok else "FAIL")

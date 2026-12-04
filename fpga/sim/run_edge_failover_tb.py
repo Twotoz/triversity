@@ -10,7 +10,10 @@ Scenario: 0 .. 120k samples all three at about +18 dB (B and C align),
 then A and C noise only and B at +3 dB (EDGE_DB). The combiner should hand
 over to B and its video should track the FM source.
 
-    python fpga/sim/run_edge_failover_tb.py [--db=3]
+The same handover is checked with A stuck at one IQ word and with A's noise
+driven into the quantizer rails. Specify --a-fault to run only one case.
+
+    python fpga/sim/run_edge_failover_tb.py [--db=3] [--a-fault=noise|stuck|clipped]
 """
 import subprocess
 import sys
@@ -31,7 +34,7 @@ N = 330_000
 EDGE = 120_000
 
 
-def inputs(edge_db):
+def inputs(edge_db, a_fault="noise"):
     rng = np.random.default_rng(4711)
     k = np.arange(N)
     fm = 3e6 + 1.4e6 * np.sin(k * .031) + .45e6 * np.sin(k * .59)
@@ -47,6 +50,10 @@ def inputs(edge_db):
         if index == 1:
             z[EDGE:] = carrier[EDGE:] + edge_noise * noise[EDGE:]
             z[EDGE:] /= np.sqrt(1 + edge_noise ** 2)        # the C5's AGC holds the level
+        elif index == 0 and a_fault == "stuck":
+            z[EDGE:] = (10 + 3j) / 6
+        elif index == 0 and a_fault == "clipped":
+            z[EDGE:] = (65 / 6) * noise[EDGE:]
         else:
             z[EDGE:] = noise[EDGE:]
         waves.append(mrc3_model.to_raw3(6 * z).astype(np.int64))
@@ -73,9 +80,8 @@ def video_error(words, fm, span):
     return min(np.sqrt(np.mean((y[span] - np.roll(expected, delay)[span]) ** 2)) for delay in range(-24, 25))
 
 
-def main():
-    edge_db = float(next((a.split('=')[1] for a in sys.argv if a.startswith('--db=')), 3))
-    fm, iq = inputs(edge_db)
+def check_edge(edge_db, a_fault):
+    fm, iq = inputs(edge_db, a_fault)
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
         (work / "fade.hex").write_text("".join(f"{v:06x}\n" for v in iq))
@@ -85,12 +91,22 @@ def main():
     edge = slice(EDGE + 40_000, N - 5_000)
     on_b = np.mean(source[edge] == 1)
     err_strong, err_edge = video_error(out, fm, strong), video_error(out, fm, edge)
-    print(f"edge B at +{edge_db:g} dB, A and C noise: B selected {on_b:.1%}; "
+    print(f"edge B at +{edge_db:g} dB, A {a_fault}, C noise: B selected {on_b:.1%}; "
           f"video RMSE strong {err_strong:.2f}, edge {err_edge:.2f} DAC codes")
     # B must carry (A's noise gives about 15 DAC codes); FM at 0 dB itself is
     # near its threshold (about 4.4), at +3 dB about 2.3. Below 0 dB the
     # envelope statistic cannot tell B from noise, so that is not checked.
-    ok = edge_db < 0 or (on_b > .95 and err_edge < (6 if edge_db < 2 else 3.5))
+    return edge_db < 0 or (on_b > .95 and err_edge < (6 if edge_db < 2 else 3.5))
+
+
+def main():
+    edge_db = float(next((a.split('=')[1] for a in sys.argv if a.startswith('--db=')), 3))
+    a_fault = next((a.split('=')[1] for a in sys.argv if a.startswith('--a-fault=')), None)
+    faults = ("noise", "stuck", "clipped")
+    if a_fault is not None and a_fault not in faults:
+        sys.exit(f"invalid A fault: {a_fault}")
+    results = [check_edge(edge_db, fault) for fault in (faults if a_fault is None else (a_fault,))]
+    ok = all(results)
     print("PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)
 

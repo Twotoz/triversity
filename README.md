@@ -430,6 +430,8 @@ and the buffered LCD's concealment and pending-write state. The snapshot
 header includes C5 flags, C/N, channel, gain policy and marker age, FPGA
 quality scores, input-edge selection, alignment, V-sync error and
 events missed while a capture was pending.
+Per-line gain values are the most recent in-band C5 markers. Gain writes
+between markers are not observable through the FPGA link.
 
 A separate USB heartbeat shows which C5 sample clocks are present even
 when A's clock stops and there is no new aligned IQ. Packets have the

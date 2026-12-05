@@ -60,7 +60,7 @@ if [ "${LCD_IQ_DEBUG:-0}" = 1 ]; then
   for opt in HDMI HDMI90 HDMIBUF HQDVR TRIDVR LITE NOC DEBUG IQTRACE; do
     [ "${!opt:-0}" != 1 ] || { echo "LCD_IQ_DEBUG=1 conflicts with $opt=1" >&2; exit 2; }
   done
-  DEF="-DTRI_LCDBUF -DTRI_LCD_IQ_DEBUG -DTRI_DEBUG -DTRI_IQTRACE"
+  DEF="-DTRI_LCDBUF -DTRI_LCD_IQ_DEBUG -DTRI_IQTRACE"
   SYNTH_OPTS="${SYNTH_OPTS:--nowidelut}"
 fi
 # the start-up screen shows the build's git commit

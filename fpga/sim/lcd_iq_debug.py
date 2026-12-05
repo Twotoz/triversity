@@ -76,12 +76,17 @@ def receiver_status(words, trigger_tick):
     seen, state, gain_mode, marker = words
     cn = bits(gain_mode, 0, 12)
     count = bits(marker, 0, 16)
+    flags = bits(state, 8, 8)
     age = ((trigger_tick - seen) & 0xffffffff) / (SAMPLE_RATE / 1000)
     return {
         "marker_count": count,
         "marker_age_ms": age if count else None,
         "gain": bits(state, 0, 8),
-        "flags": bits(state, 8, 8),
+        "flags": flags,
+        "afc_locked": bits(flags, 0),
+        "video": bits(flags, 1),
+        "busy": bits(flags, 2),
+        "dc_needed": bits(flags, 3),
         "channel": bits(state, 16, 8),
         "signal": bits(state, 24, 8),
         "cn_db": (cn - 1000) / 10 if cn else None,
@@ -127,8 +132,6 @@ def decode_capture(payload):
         "sync_q": bits(header[11], 0, 16),
         "video_gain_q8": bits(header[11], 16, 16),
         "align": header[12],
-        "real_fields_per_sec": bits(header[13], 0, 7),
-        "predicted_fields_per_sec": bits(header[13], 7, 7),
         "field_counters": field_status(header[14]),
         "receivers": [receiver_status(header[16 + i * 4:20 + i * 4], tick) for i in range(3)],
         "filter": bits(header[28], 0),
@@ -163,25 +166,33 @@ def iq_quality(samples):
     return stats
 
 
-def show_capture(capture):
+def show_capture(capture, previous_fields=None):
     mix, burst, quality, align = (capture[k] for k in ("mix", "burst", "quality", "align"))
     weights = "/".join(str(bits(mix, 8 * i, 8)) for i in range(3))
     event = ", ".join(capture["events"]) or "-"
+    real, predicted, anchors, _, _, error = capture["field_counters"]
+    field_delta = ""
+    if previous_fields:
+        previous_tick, previous_real, previous_predicted = previous_fields
+        elapsed = ((capture["tick"] - previous_tick) & 0xffffffff) / SAMPLE_RATE
+        if 0 < elapsed < 4:
+            field_delta = f' ({(real-previous_real)&255}/{(predicted-previous_predicted)&255} in {elapsed:.3f}s)'
     print(f'#{capture["id"]} {capture["tick"] / SAMPLE_RATE:.3f}s [{event}] '
           f'{"PAL" if bits(mix, 30) else "NTSC"} lock={bits(mix,31)} '
           f'IQ source={capture["force"]} weights A/B/C={weights} '
           f'fallback={bits(mix,24,2)} missed={capture["missed"]}')
     print(f'  burst={burst["burst_amp"]} porch={burst["porch_noise"]} '
           f'phase={burst["phase_ok"]} H={burst["h_sync"]} valid={burst["burst_valid"]} muted={burst["muted"]} '
-          f'V real/predicted={capture["real_fields_per_sec"]}/{capture["predicted_fields_per_sec"]} '
-          f'V error={capture["field_counters"][-1]:+d} samples '
+          f'V real/predicted={real}/{predicted}{field_delta} V reanchors={anchors} error={error:+d} samples '
           f'lag B/C={bits(align,0,6)}/{bits(align,6,6)}')
     for i, (rx, stats) in enumerate(zip(capture["receivers"], iq_quality(capture["samples"]))):
         age = rx["marker_age_ms"]
         gain = f'G{rx["gain"]}' if age is not None and age < 3000 else "no recent marker"
         cn = "--" if rx["cn_db"] is None else f'{rx["cn_db"]:.1f}'
         print(f'  {"ABC"[i]} {gain} C/N={cn} chan={rx["channel"]} flags=0x{rx["flags"]:02x} '
+              f'AFC={rx["afc_locked"]} video={rx["video"]} DC={rx["dc_needed"]} '
               f'RQ={capture["rq"][i]} folded={bits(quality,i)} '
+              f'unclipped={bits(quality,3+i)} usable={bits(quality,6+i)} '
               f'valid={stats["valid"]} power={stats["mean_power"]:.1f} '
               f'corners/jumps={stats["corners_pm"]}/{stats["jumps_pm"]} pm')
 
@@ -237,6 +248,7 @@ def main():
     reader = PacketReader()
     captures = beats = 0
     previous = None
+    previous_fields = None
     groups = []
     lines = opts.lines.open("w", newline="") if opts.lines else None
     writer = None
@@ -253,7 +265,8 @@ def main():
                 beats += 1
                 continue
             capture = decode_capture(payload)
-            show_capture(capture)
+            show_capture(capture, previous_fields)
+            previous_fields = (capture["tick"], *capture["field_counters"][:2])
             captures += 1
             if opts.iq:
                 groups.append((capture["id"], capture["first_tick"], capture["samples"]))

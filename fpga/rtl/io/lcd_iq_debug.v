@@ -78,8 +78,8 @@ module lcd_iq_debug #(
                                              strength, channel, flags, gain, last_seen};
     end endgenerate
 
-    // 1 Mbaud RX with a framed start and stop bit. A held-bus handshake
-    // commits control updates in the IQ domain, even across a clock outage.
+    // 1 Mbaud RX with a framed start and stop bit. USB settings stay
+    // available for the IQ-domain synchronizer through a clock outage.
     (* async_reg = "true" *) reg [1:0] rx_sync = 2'b11;
     reg [DIV_BITS-1:0] rx_div = 0;
     reg [3:0] rx_state = 0;
@@ -267,7 +267,8 @@ module lcd_iq_debug #(
     endfunction
     always @(posedge clk_usb) begin
         if (rst_usb) begin
-            sending <= 0; capture_ack <= 0; sh <= 10'h3ff; bits_left <= 0;
+            // An unacknowledged snapshot remains frozen for retransmission.
+            sending <= 0; sh <= 10'h3ff; bits_left <= 0;
             beat_due <= 1; beat_ticks <= 0; beat_id <= 0;
         end else begin
             if (beat_ticks == USB_HZ / 4 - 1) begin beat_ticks <= 0; beat_due <= 1; end

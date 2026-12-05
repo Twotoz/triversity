@@ -60,12 +60,52 @@ module tb_lcd_iq_debug;
         wait (dut.capture_id == 2);
         if (force_source != 3 || noise_filter) $fatal(1, "USB control did not reach IQ clock");
         repeat (30000) @(negedge clk_usb);
+        send("t");
+        wait (dut.capture_id == 3);
+        repeat (30000) @(negedge clk_usb);
         iq_run = 0;
         repeat (4200) @(negedge clk_usb);
+        rst_usb = 1;
+        repeat (4) @(negedge clk_usb); rst_usb = 0;
+        repeat (100) @(negedge clk_usb);
         dut.beat_ticks = 999999;
-        repeat (1000) @(negedge clk_usb);
+        repeat (35000) @(negedge clk_usb);
         $fclose(output_file);
         $finish;
     end
-    initial #1000000 $fatal(1, "diagnostic test timed out");
+    initial #1500000 $fatal(1, "diagnostic test timed out");
+endmodule
+
+module tb_lcd_iq_plain;
+    reg clk = 0, rst = 1, fetched = 0, field_tog = 0;
+    always #5 clk = !clk;
+    wire fetch, de;
+    wire [15:0] rgb;
+    localparam [15:0] PIXEL = 16'h5ca7;
+    lcd_out dut (.clk(clk), .rst(rst), .line_tog_a(1'b0), .line_info_a(9'd0),
+        .field_tog_a(field_tog), .locked_a(1'b1), .pal_a(1'b0), .hmode(2'd1), .boot(1'b0),
+        .lb_data(PIXEL), .osd_cell(12'hfff), .lcd_de(de),
+        .lcd_r(rgb[15:11]), .lcd_g(rgb[10:5]), .lcd_b(rgb[4:0]),
+        .hz90(2'd0), .sh_h(8'sd0), .sh_r(8'sd0), .sh_v(6'sd0),
+        .fetch_tog(fetch), .fetch_done_a(fetched));
+    always @(posedge clk) fetched <= fetch;
+
+    integer column = 0, rows = 0;
+    always @(negedge clk) if (!rst && !dut.video_stale) begin
+        if (de) begin
+            column = column + 1;
+            if (rows >= 3 && column > 100 && column < 700 && rgb !== PIXEL)
+                $fatal(1, "plain LCD pixel at column %0d was %h, want %h", column, rgb, PIXEL);
+        end else if (column != 0) begin
+            if (column != 800) $fatal(1, "LCD active width was %0d", column);
+            column = 0;
+            rows = rows + 1;
+            if (rows == 6) $finish;
+        end
+    end
+    initial begin
+        repeat (8) @(negedge clk); rst = 0;
+        repeat (10000) @(negedge clk); field_tog = 1;
+    end
+    initial #10000000 $fatal(1, "plain LCD produced no active rows");
 endmodule

@@ -61,11 +61,16 @@ self.addEventListener('unhandledrejection', event => {
 });
 
 async function program(mod, { serialNumber, buffer, flash }) {
-  mod.FS.writeFile('/bitstream.fs', new Uint8Array(buffer), { canOwn: true });
-  const args = ['openFPGALoader', '-b', 'tangnano20k', flash ? '-f' : '-m'];
-  if (serialNumber) args.push('--usb-serial-num', serialNumber);
-  const code = await runProgrammer(mod, [...args, '/bitstream.fs']);
-  if (code !== 0) throw new Error(`openFPGALoader exited with ${code}`);
+  const imagePath = '/bitstream.fs';
+  mod.FS.writeFile(imagePath, new Uint8Array(buffer), { canOwn: true });
+  try {
+    const args = ['openFPGALoader', '-b', 'tangnano20k', flash ? '-f' : '-m'];
+    if (serialNumber) args.push('--usb-serial-num', serialNumber);
+    const code = await runProgrammer(mod, [...args, imagePath]);
+    if (code !== 0) throw new Error(`openFPGALoader exited with ${code}`);
+  } finally {
+    mod.FS.unlink(imagePath);
+  }
 }
 
 self.onmessage = async ({ data: { module } }) => {

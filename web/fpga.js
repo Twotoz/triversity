@@ -4,7 +4,7 @@
 // WebUSB; the same code as `openFPGALoader -b tangnano20k -m / -f`.
 // Chrome / Edge only. On Windows interface 0 needs the WinUSB driver (Zadig).
 const TANG = { vendorId: 0x0403, productId: 0x6010 };
-const workerUrl = new URL('./fpga-worker.js?v=compiled-wasm', import.meta.url);
+const workerUrl = new URL('./fpga-worker.js?v=compiled-wasm-cleanup', import.meta.url);
 const wasmUrl = new URL('./fpga/openfpgaloader.wasm', workerUrl);
 wasmUrl.search = workerUrl.search;
 

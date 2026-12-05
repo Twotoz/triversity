@@ -35,8 +35,8 @@ class DownloadRedirect(urllib.request.HTTPRedirectHandler):
 opener = urllib.request.build_opener(DownloadRedirect())
 
 
-def get(url, binary=False):
-    req = urllib.request.Request(url, headers={'Accept': 'application/octet-stream' if binary else 'application/vnd.github+json',
+def get(url, binary=False, accept='application/vnd.github+json'):
+    req = urllib.request.Request(url, headers={'Accept': accept,
                                                'Authorization': f"Bearer {os.environ['GH_TOKEN']}"} if os.environ.get('GH_TOKEN') else {})
     with opener.open(req, timeout=60) as r:
         return r.read() if binary else json.load(r)
@@ -98,7 +98,7 @@ def main():
         d.mkdir()
         assets = []
         for a in r['assets']:
-            (d / a['name']).write_bytes(get(a['url'], binary=True))
+            (d / a['name']).write_bytes(get(a['url'], binary=True, accept='application/octet-stream'))
             assets.append({'name': a['name'], 'local_url': f"firmware/{r['tag_name']}/{a['name']}",
                            'url': a['browser_download_url']})
         out.append({'tag': r['tag_name'], 'name': r['name'], 'published_at': r['published_at'], 'assets': assets})

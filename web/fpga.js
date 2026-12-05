@@ -4,6 +4,27 @@
 // WebUSB; the same code as `openFPGALoader -b tangnano20k -m / -f`.
 // Chrome / Edge only. On Windows interface 0 needs the WinUSB driver (Zadig).
 const TANG = { vendorId: 0x0403, productId: 0x6010 };
+const workerUrl = new URL('./fpga-worker.js?v=compiled-wasm', import.meta.url);
+const wasmUrl = new URL('./fpga/openfpgaloader.wasm', workerUrl);
+wasmUrl.search = workerUrl.search;
+
+let compiledProgrammer;
+
+function loadProgrammer() {
+  if (!compiledProgrammer) {
+    compiledProgrammer = fetch(wasmUrl).then(async response => {
+      if (!response.ok) throw new Error(`Could not load openFPGALoader.wasm: HTTP ${response.status}`);
+      if (response.headers.get('Content-Type')?.startsWith('application/wasm')) {
+        return WebAssembly.compileStreaming(response);
+      }
+      return WebAssembly.compile(await response.arrayBuffer());
+    }).catch(error => {
+      compiledProgrammer = undefined;
+      throw error;
+    });
+  }
+  return compiledProgrammer;
+}
 
 export function webUsbAvailable() { return 'usb' in navigator; }
 
@@ -27,11 +48,21 @@ export async function connectTang() {
 }
 
 export async function programTang(tang, bitstream, flash, log, progress) {
-  const worker = new Worker(new URL('./fpga-worker.js?v=gw2a-spi', import.meta.url));
+  const module = await loadProgrammer();
+  const worker = new Worker(workerUrl);
+  let startupTimer;
   try {
     await new Promise((resolve, reject) => {
+      // Programming starts only after this handshake, so a failed startup
+      // can time out without interrupting an erase or write.
+      startupTimer = setTimeout(() => reject(new Error('The FPGA programmer did not start')), 20000);
       worker.onmessage = ({ data }) => {
-        if (data.type === 'log') {
+        if (data.type === 'ready') {
+          clearTimeout(startupTimer);
+          const buffer = bitstream.byteOffset === 0 && bitstream.byteLength === bitstream.buffer.byteLength
+            ? bitstream.buffer : bitstream.slice().buffer;
+          worker.postMessage({ serialNumber: tang.serialNumber, buffer, flash }, [buffer]);
+        } else if (data.type === 'log') {
           log(data.line);
           const percent = /(\d+(?:\.\d+)?)%/.exec(data.line);
           if (percent && progress) progress(Math.min(99, parseFloat(percent[1])), data.line);
@@ -43,11 +74,10 @@ export async function programTang(tang, bitstream, flash, log, progress) {
       };
       worker.onerror = event => reject(new Error(event.message || 'The FPGA programmer stopped unexpectedly'));
       worker.onmessageerror = () => reject(new Error('Could not read the FPGA programmer response'));
-      const buffer = bitstream.byteOffset === 0 && bitstream.byteLength === bitstream.buffer.byteLength
-        ? bitstream.buffer : bitstream.slice().buffer;
-      worker.postMessage({ serialNumber: tang.serialNumber, buffer, flash }, [buffer]);
+      worker.postMessage({ module });
     });
   } finally {
+    clearTimeout(startupTimer);
     // The worker owns the WASM heap and virtual filesystem for this attempt.
     worker.terminate();
   }

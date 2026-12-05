@@ -130,6 +130,11 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
     output wire       ref_lost,
     output wire       ref_weak,      // align_bc: A poor or clearly worse than the best other branch
     output wire [23:0] wts          // logger: the weights in use {C, B, A}
+`ifdef TRI_LCD_IQ_DEBUG
+    , input wire [1:0] trace_force   // 0 Mix, 1 A, 2 B, 3 C
+    , output wire [31:0] trace_quality, trace_rq
+    , output reg [1:0] trace_code_source
+`endif
 );
     reg [7:0] g_rom   [0:255];
     reg [7:0] isq_rom [0:511];
@@ -418,14 +423,25 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
     wire b_better = source4 == 2'd2 ? rq_s[1] + 10'd24 < rq_s[2] : rq_s[1] <= rq_s[2] + 10'd24;
     wire select_b = need_backup && raw_b_ok && (!raw_c_ok || b_better);
     wire select_c = need_backup && raw_c_ok && !select_b;
-    wire [1:0] source_n = select_b ? 2'd1 : select_c ? 2'd2 : 2'd0;
+    wire [1:0] automatic_source = select_b ? 2'd1 : select_c ? 2'd2 : 2'd0;
+`ifdef TRI_LCD_IQ_DEBUG
+    wire [1:0] source_n = trace_force == 0 ? automatic_source : trace_force - 2'd1;
+    wire use_combiner = trace_force == 0;
+    wire forced_valid = trace_force == 3 ? (HAS_C && avail_c && v3[2]) :
+                        trace_force == 2 ? (avail_b && v3[1]) : v3[0];
+    assign trace_quality = {14'd0, a_worse, poor_a, source4, 2'd0, good, iq_usable, iq_clean, folded};
+    assign trace_rq = {2'd0, rq_s[2], rq_s[1], rq_s[0]};
+`else
+    wire [1:0] source_n = automatic_source;
+    wire use_combiner = 1'b1;
+`endif
     reg signed [4:0] backup_i3, backup_q3, c_i3_raw, c_q3_raw, cb_i2, cb_q2, cc_i2, cc_q2;
     always @(posedge clk) begin
         cb_i2 <= cb_i1; cb_q2 <= cb_q1; cc_i2 <= cc_i1; cc_q2 <= cc_q1;
         backup_i3 <= cb_i2; backup_q3 <= cb_q2; c_i3_raw <= cc_i2; c_q3_raw <= cc_q2;
     end
-    wire signed [4:0] raw_i = select_b ? backup_i3 : c_i3_raw;
-    wire signed [4:0] raw_q = select_b ? backup_q3 : c_q3_raw;
+    wire signed [4:0] raw_i = source_n == 2'd1 ? backup_i3 : c_i3_raw;
+    wire signed [4:0] raw_q = source_n == 2'd1 ? backup_q3 : c_q3_raw;
     wire [7:0] wa_eff = v3[0] ? w_use[0] : 8'd0;
     wire [7:0] wb_eff, wc_eff;
     generate if (FAILOVER) begin : mix
@@ -440,11 +456,11 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
             else if (run3 && idx3[2:0] == 0 && w_c != target_c)
                 w_c <= w_c < target_c ? w_c + 1'b1 : w_c - 1'b1;
         end
-        assign wb_eff = usable_b && v3[1] ? w_b : 8'd0;
-        assign wc_eff = usable_c && v3[2] ? w_c : 8'd0;
+        assign wb_eff = use_combiner && usable_b && v3[1] ? w_b : 8'd0;
+        assign wc_eff = use_combiner && usable_c && v3[2] ? w_c : 8'd0;
     end else begin : no_mix
-        assign wb_eff = en_b && v3[1] ? w_use[1] : 8'd0;
-        assign wc_eff = en_c && v3[2] ? w_use[2] : 8'd0;
+        assign wb_eff = use_combiner && en_b && v3[1] ? w_use[1] : 8'd0;
+        assign wc_eff = use_combiner && en_c && v3[2] ? w_use[2] : 8'd0;
     end endgenerate
     assign wts = source4 == 2'd1 ? 24'h00ff00 : source4 == 2'd2 ? 24'hff0000 :
                  {wc_eff, wb_eff, wa_eff};
@@ -469,7 +485,11 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
             for (ku = 0; ku < 3; ku = ku + 1) w_use[ku] <= pend[ku];
         end
         source4 <= rst ? 2'd0 : source_n;
-        valid4 <= (wa_eff != 0 || wb_eff != 0 || wc_eff != 0 || source_n != 0) && !rst;
+        valid4 <= !rst && (
+`ifdef TRI_LCD_IQ_DEBUG
+                   !use_combiner ? forced_valid :
+`endif
+                   (wa_eff != 0 || wb_eff != 0 || wc_eff != 0 || source_n != 0));
         zi4 <= source_n != 0 ? $signed({{7{raw_i[4]}}, raw_i, 12'd0}) : $signed({a_i[17:0], 6'd0}) + $signed(b_i[23:0]) + $signed(c_i[23:0]);
         zq4 <= source_n != 0 ? $signed({{7{raw_q[4]}}, raw_q, 12'd0}) : $signed({a_q[17:0], 6'd0}) + $signed(b_q[23:0]) + $signed(c_q[23:0]);
     end
@@ -484,6 +504,9 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
     end
     wire [15:0] phi_raw;
     wire [1:0] phi_src = {source_c_d[10], source_b_d[10]};
+`ifdef TRI_LCD_IQ_DEBUG
+    always @(posedge clk) trace_code_source <= rst ? 2'd0 : phi_src;
+`endif
     reg [1:0] prior_src;
     reg [15:0] phase_bias, last_phi, last_step;
     wire seam = FAILOVER && phi_src != prior_src;

@@ -30,6 +30,9 @@ module chroma #(
     output reg  signed [9:0] ug,         // U, V in gray units (255 = 100 IRE), V sign-corrected
     output reg  signed [9:0] vg,
     output wire              colour_muted
+`ifdef TRI_LCD_IQ_DEBUG
+    , output wire [31:0]     trace_burst, trace_colour
+`endif
 );
     localparam [31:0] INC_N = 32'd384350767, INC_P = 32'd476056188;
     // burst gate: a whole number of subcarrier periods (NTSC 5 = 55.9 samples -> 56,
@@ -258,6 +261,16 @@ module chroma #(
     end
     wire [10:0] colour_gain = ADAPTIVE_BW ? adaptive_gain : gk;
     assign colour_muted = ADAPTIVE_BW && saturation == 0;
+`ifdef TRI_LCD_IQ_DEBUG
+    reg [30:0] trace_last_burst;
+    always @(posedge clk) begin
+        if (rst) trace_last_burst <= 0;
+        else if (hc == 12'd400)
+            trace_last_burst <= {kill, line_sync, valid_burst, phase_ok, porch_noise, amp};
+    end
+    assign trace_burst = {colour_muted, trace_last_burst};
+    assign trace_colour = {vh, phase_ok, recovery, ntsc_hold_left, saturation, fadj};
+`endif
     // ---- chroma filters: two boxcars of n (pipelined; filters restart on a standard change) ----
     // The delay lines are 32-entry RAM rings (registered reads, the
     // address one clock ahead). "Cleared" on a reset or a standard change:

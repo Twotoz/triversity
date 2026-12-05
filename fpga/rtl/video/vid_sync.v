@@ -62,6 +62,10 @@ module vid_sync (
 `ifdef TRI_IQTRACE
     , output wire [31:0] field_trace
 `endif
+`ifdef TRI_LCD_IQ_DEBUG
+    , output wire        trace_line_tick
+    , output wire [31:0] trace_burst, trace_colour, trace_position
+`endif
 );
     // ---- luma -------------------------------------------------------------
     reg [5:0] c [0:7];
@@ -322,7 +326,15 @@ module vid_sync (
     wire vhold = field_lines >= 10'd200 && (vline < 10'd6 || vline + 10'd4 > field_lines);
     chroma u_chroma (.clk(clk), .rst(rst), .code(code), .hc(hc), .pal(pal),
                      .line_sync(seen && lock >= 4'd8), .vhold(vhold), .y8u(cy8u), .ug(cug), .vg(cvg),
-                     .colour_muted(colour_muted));
+                     .colour_muted(colour_muted)
+`ifdef TRI_LCD_IQ_DEBUG
+                     , .trace_burst(trace_burst), .trace_colour(trace_colour)
+`endif
+                     );
+`ifdef TRI_LCD_IQ_DEBUG
+    assign trace_line_tick = hc == 12'd401;
+    assign trace_position = {lock, locked, pal, fields_real, vhold, ans_lev, vline, hc};
+`endif
     // ---- adaptive noise suppression (menu Signal: Noise filter) ----
     // noise: the sum of |Y - Y four clocks before| over hc 320..367 (the flat
     // back porch) of 64 lines; level 0..3 from it (one step per 64 lines);

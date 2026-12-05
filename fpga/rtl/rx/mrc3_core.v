@@ -116,7 +116,9 @@ module mrc3_trk (
     end
 endmodule
 
-module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: two C5s (A, B), C's tracker and products left out
+// KPA: the Rescue PLL's loop gain, 0 kp 1/4 always (the old loop), 1 adaptive
+// (kp 1/4 or 1/2 from the loop's own phase error, mrc3_model KP_*), 2 kp 1/2 always
+module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0, parameter KPA = 1) (   // HAS_C 0: two C5s (A, B), C's tracker and products left out
     input  wire       clk,
     input  wire       rst,
     input  wire [5:0] raw_a,        // {I2 I1 I0, Q2 Q1 Q0}, two's complement per component
@@ -132,6 +134,7 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
     output wire [23:0] wts          // logger: the weights in use {C, B, A}
 `ifdef TRI_LCD_IQ_DEBUG
     , input wire [1:0] trace_force   // 0 Mix, 1 A, 2 B, 3 C
+    , input wire [1:0] trace_kp      // 0 KPA, 1 kp 1/4, 2 kp 1/2, 3 adaptive
     , output wire [31:0] trace_quality, trace_rq
     , output reg [1:0] trace_code_source
 `endif
@@ -429,7 +432,6 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
     wire use_combiner = trace_force == 0;
     wire forced_valid = trace_force == 3 ? (HAS_C && avail_c && v3[2]) :
                         trace_force == 2 ? (avail_b && v3[1]) : v3[0];
-    assign trace_quality = {14'd0, a_worse, poor_a, source4, 2'd0, good, iq_usable, iq_clean, folded};
     assign trace_rq = {2'd0, rq_s[2], rq_s[1], rq_s[0]};
 `else
     wire [1:0] source_n = automatic_source;
@@ -527,26 +529,62 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
     // the PLL reads it at its step, d = (fo + fo[k-1]) / 4
     reg [15:0] disc [0:1023];
 `include "disc_rom.vh"
-    // Rescue PLL on phi[15:4] (mrc3_model.rescue50): e = p - th, fo = F/128 + e/4,
-    // F += e (saturating, 17 bits), th += fo (all from 0 at reset)
+    // Rescue PLL on phi[15:4] (mrc3_model.rescue50): e = p - th, fo = F/128 + kp e,
+    // F += e (kp 1/4) or 4 e (kp 1/2) (saturating, 17 bits), th += fo (all from 0
+    // at reset). The table index is (fo + fo[k-1]) / 4 clamped to -512..511.
     reg  [11:0] th;
     reg  signed [16:0] F;
-    reg  signed [10:0] fo_r;
+    reg  signed [11:0] fo_r;
+    reg         wide;
     wire signed [11:0] e  = phi[15:4] - th;
-    wire signed [10:0] fo = (F >>> 7) + (e >>> 2);
-    wire signed [17:0] Fn = F + e;
-    wire signed [11:0] fs = fo + fo_r;
+    wire signed [11:0] fo = (F >>> 7) + (wide ? (e >>> 1) : (e >>> 2));
+    wire signed [17:0] e_in = wide ? $signed({{4{e[11]}}, e, 2'b00}) : $signed({{6{e[11]}}, e});
+    wire signed [17:0] Fn = F + e_in;
+    wire signed [12:0] fs = fo + fo_r;
+    wire        [9:0]  fi = fs[12:11] == 2'b01 ? 10'h1ff : fs[12:11] == 2'b10 ? 10'h200 : fs[11:2];
     reg  [15:0] pq;
-    always @(posedge clk) pq <= disc[fs[11:2]];
+    always @(posedge clk) pq <= disc[fi];
     wire        run_phi = run_d[11];
+    // Adaptive gain: sum |e| over 2048 samples; wide -> narrow at once above
+    // KP_HI, narrow -> wide after KP_HOLD quiet blocks in a row below KP_LO.
+    localparam [22:0] KP_LO = 23'd214 << 11, KP_HI = 23'd150 << 11;
+    localparam [3:0]  KP_HOLD = 4'd8;
+`ifdef TRI_LCD_IQ_DEBUG
+    wire [1:0] kp_sel = trace_kp == 0 ? KPA[1:0] : trace_kp == 1 ? 2'd0 : trace_kp == 2 ? 2'd2 : 2'd1;
+`else
+    wire [1:0] kp_sel = KPA[1:0];
+`endif
+    reg  [22:0] e_acc;
+    reg  [10:0] e_cnt;
+    reg  [3:0]  quiet;
+    wire [11:0] e_abs = e[11] ? -e : e;
+    wire [22:0] e_sum = e_acc + e_abs;
     always @(posedge clk) begin
-        if (rst) begin th <= 12'd0; F <= 17'sd0; fo_r <= 11'sd0; end
-        else if (run_phi) begin
-            th <= th + {fo[10], fo};
+        if (rst) begin
+            th <= 12'd0; F <= 17'sd0; fo_r <= 12'sd0;
+            wide <= KPA == 2; e_acc <= 0; e_cnt <= 0; quiet <= 0;
+        end else if (run_phi) begin
+            th <= th + fo;
             F <= Fn[17] != Fn[16] ? {Fn[17], {16{~Fn[17]}}} : Fn[16:0];
             fo_r <= fo;
+            e_cnt <= e_cnt + 1'b1;
+            e_acc <= &e_cnt ? 23'd0 : e_sum;
+            if (&e_cnt) begin
+                if (kp_sel == 2'd0) wide <= 1'b0;
+                else if (kp_sel == 2'd2) wide <= 1'b1;
+                else if (wide) begin
+                    if (e_sum > KP_HI) begin wide <= 1'b0; quiet <= 0; end
+                end else if (e_sum < KP_LO) begin
+                    if (quiet == KP_HOLD - 1) wide <= 1'b1;
+                    else quiet <= quiet + 1'b1;
+                end else quiet <= 0;
+            end
         end
     end
     always @(posedge clk) code <= rst ? 6'd25 : pq[5:0];
+`ifdef TRI_LCD_IQ_DEBUG
+    // bits 0-5 (folded, unclipped) are not measured by this combiner: 0; bit 12 the PLL's kp 1/2
+    assign trace_quality = {14'd0, a_worse, poor_a, source4, 1'b0, wide, good, iq_usable, 6'd0};
+`endif
 endmodule
 `default_nettype wire

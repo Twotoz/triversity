@@ -19,10 +19,6 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: pages
-  cancel-in-progress: true
-
 jobs:
   deploy:
     if: >-
@@ -31,6 +27,9 @@ jobs:
       ((github.event.workflow_run.name == 'Web FPGA loader' && github.event.workflow_run.head_branch == 'main') ||
       (github.event.workflow_run.name == 'FPGA' && github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.head_branch != 'main')))
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     environment:
       name: github-pages

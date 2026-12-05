@@ -215,15 +215,24 @@ def read_packets(opts, reader):
                 port.write(commands[option].encode("ascii"))
         if opts.capture:
             port.write(b"t")
+        # The FPGA only sends while it hears from the host at least once a
+        # second; "x" closes the link so the next JTAG load finds the bridge idle.
+        port.write(b"k")
+        keepalive = time.monotonic()
         destination = opts.output.open("wb") if opts.output else None
         try:
             deadline = time.monotonic() + opts.seconds
             while time.monotonic() < deadline:
+                if time.monotonic() - keepalive > .25:
+                    port.write(b"k")
+                    keepalive = time.monotonic()
                 data = port.read(port.in_waiting or 1)
                 if destination:
                     destination.write(data)
                 yield from reader.feed(data)
         finally:
+            port.write(b"x")
+            port.flush()
             if destination:
                 destination.close()
 

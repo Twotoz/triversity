@@ -86,8 +86,19 @@ module lcd_iq_debug #(
     reg [7:0] rx_data;
     reg [1:0] usb_source = 0, usb_policy = 0;  // events, periodic, manual
     reg usb_filter = 1, usb_manual = 0;
+    // The Tang's BL616 USB bridge hangs (until a USB replug) when JTAG loads a
+    // bitstream while its UART is busy, and drops bytes above ~85 kB/s. So the
+    // transmitter stays silent unless the host keeps the link open: every
+    // received byte opens it for one second, "x" closes it at once.
+    localparam integer LINK_TICKS = USB_HZ;
+    reg [$clog2(LINK_TICKS + 1)-1:0] link_left = 0;
+    wire link_open = link_left != 0;
     always @(posedge clk_usb) begin
         rx_sync <= {rx_sync[0], rx};
+        if (rst_usb) link_left <= 0;
+        else if (rx_state == 10 && rx_div == 0 && rx_sync[1])
+            link_left <= rx_data == "x" ? 0 : LINK_TICKS[$clog2(LINK_TICKS + 1)-1:0];
+        else if (link_open) link_left <= link_left - 1'b1;
         if (rst_usb) begin
             rx_state <= 0; rx_div <= 0; usb_source <= 0; usb_policy <= 0;
             usb_filter <= 1; usb_manual <= 0;
@@ -268,7 +279,7 @@ module lcd_iq_debug #(
     always @(posedge clk_usb) begin
         if (rst_usb) begin
             // An unacknowledged snapshot remains frozen for retransmission.
-            sending <= 0; sh <= 10'h3ff; bits_left <= 0;
+            sending <= 0; sh <= 10'h3ff; bits_left <= 0; tx_div <= 0;
             beat_due <= 1; beat_ticks <= 0; beat_id <= 0;
         end else begin
             if (beat_ticks == USB_HZ / 4 - 1) begin beat_ticks <= 0; beat_due <= 1; end
@@ -280,15 +291,17 @@ module lcd_iq_debug #(
                     bits_left <= bits_left - 1'b1;
                 end else tx_div <= tx_div + 1'b1;
             end else if (sending) begin
+                // start, 8 data, stop and 5 idle bit times: ~66 kB/s at 1 Mbaud
                 sh <= {1'b1, next_byte, 1'b0};
-                bits_left <= 4'd10;
+                bits_left <= 4'd15;
+                tx_div <= 0;   // full-length start bit, also after a reset mid-byte
                 if (byte_index >= 4 && byte_index < length + 16'd7) crc <= crc_byte(crc, next_byte);
                 byte_index <= byte_index + 1'b1;
                 if (byte_index == length + 16'd8) begin
                     sending <= 0;
                     if (capture_packet) capture_ack <= ready_usb[2];
                 end
-            end else if (beat_due || capture_ack != ready_usb[2]) begin
+            end else if (link_open && (beat_due || capture_ack != ready_usb[2])) begin
                 sending <= 1;
                 capture_packet <= !beat_due;
                 byte_index <= 0;

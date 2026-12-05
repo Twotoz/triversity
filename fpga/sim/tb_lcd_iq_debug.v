@@ -35,7 +35,7 @@ module tb_lcd_iq_debug;
         end
     endtask
 
-    integer output_file, bit_index;
+    integer output_file, bit_index, sent_bytes = 0, quiet_mark;
     reg [7:0] received;
     initial begin
         output_file = $fopen("lcd_iq_debug.bin", "wb");
@@ -50,12 +50,16 @@ module tb_lcd_iq_debug;
             repeat (DIV) @(negedge clk_usb);
             if (tx !== 1) $fatal(1, "UART stop bit");
             $fwrite(output_file, "%c", received);
+            sent_bytes = sent_bytes + 1;
         end
     end
 
     initial begin
         repeat (8) @(negedge clk_usb);
         rst_usb = 0; rst_iq = 0;
+        // silent until the host opens the link (the BL616 bridge must be idle for JTAG)
+        repeat (3000) @(negedge clk_usb);
+        if (sent_bytes != 0) $fatal(1, "sent before the host opened the link");
         send("h"); send("c"); send("n"); send("t");
         wait (dut.capture_id == 2);
         if (force_source != 3 || noise_filter) $fatal(1, "USB control did not reach IQ clock");
@@ -65,15 +69,24 @@ module tb_lcd_iq_debug;
         repeat (30000) @(negedge clk_usb);
         iq_run = 0;
         repeat (4200) @(negedge clk_usb);
+        wait (!dut.sending && dut.bits_left == 0);   // between packets (15-bit byte slots)
         rst_usb = 1;
         repeat (4) @(negedge clk_usb); rst_usb = 0;
+        send("k");
         repeat (100) @(negedge clk_usb);
         dut.beat_ticks = 999999;
         repeat (35000) @(negedge clk_usb);
+        // "x" closes the link: the packet in flight ends, then nothing more
+        send("x");
+        wait (!dut.sending && dut.bits_left == 0);
+        quiet_mark = sent_bytes;
+        dut.beat_ticks = 999999;
+        repeat (20000) @(negedge clk_usb);
+        if (sent_bytes != quiet_mark) $fatal(1, "sent after the host closed the link");
         $fclose(output_file);
         $finish;
     end
-    initial #1500000 $fatal(1, "diagnostic test timed out");
+    initial #4000000 $fatal(1, "diagnostic test timed out");
 endmodule
 
 module tb_lcd_iq_plain;

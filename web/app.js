@@ -76,10 +76,13 @@ function showFpga() {
 }
 function showFpgaBuild() {
   const f = fpgaAsset(), b = BITSTREAMS.find(x => x[0] === $('fpgaBuild').value);
+  const test = $('fpgaTest').checked;
   $('fpgaBuildInfo').textContent = b ? b[2] : '';
   $('fpgaDownload').href = f ? assetUrl(f) : '#';
   $('fpgaDownload').toggleAttribute('aria-disabled', !f);
-  $('btnFpga').textContent = $('fpgaTest').checked ? 'Load into the Tang' : 'Flash FPGA';
+  $('fpgaCli').hidden = !f;
+  $('fpgaCommand').textContent = f ? `openFPGALoader -b tangnano20k ${test ? '' : '-f '}${f.name}` : '';
+  $('btnFpga').textContent = test ? 'Load into the Tang' : 'Flash FPGA';
   $('btnFpga').disabled = busy || !f || !webUsbAvailable();
 }
 $('fpgaBuild').addEventListener('change', showFpgaBuild);

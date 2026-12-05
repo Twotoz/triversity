@@ -3,7 +3,7 @@
 # and openFPGALoader built with emscripten, only what the Tang Nano 20K needs
 # (FTDI-based cable, Gowin). Runs in the emscripten/emsdk container:
 #     tools/wasm/build_openfpgaloader.sh <out_dir>
-# Output: <out_dir>/openfpgaloader.js and .wasm (MODULARIZE, callMain, FS).
+# Output: <out_dir>/openfpgaloader.js and .wasm (MODULARIZE, async ccall, FS).
 set -euo pipefail
 OUT="$(realpath -m "${1:-web/fpga}")"
 LIBUSB_TAG=v1.0.30
@@ -67,8 +67,10 @@ emcmake cmake .. -DCMAKE_BUILD_TYPE=Release -DBUILD_STATIC=ON -DENABLE_UDEV=OFF 
   -DENABLE_CABLE_ALL=OFF -DENABLE_FTDI_BASED_CABLE=ON -DENABLE_CMSISDAP=OFF -DENABLE_LIBGPIOD=OFF \
   -DENABLE_REMOTEBITBANG=OFF -DENABLE_XILINX_VIRTUAL_CABLE_CLIENT=OFF -DENABLE_XILINX_VIRTUAL_CABLE_SERVER=OFF \
   -DENABLE_VENDORS_ALL=OFF -DENABLE_GOWIN_SUPPORT=ON -DZLIB_ROOT="$P" \
-  -DCMAKE_EXE_LINKER_FLAGS="$COMMON_LDFLAGS -sMODULARIZE=1 -sEXPORT_NAME=OpenFPGALoader -sINVOKE_RUN=0 \
-     -sEXIT_RUNTIME=1 -sENVIRONMENT=web -sEXPORTED_RUNTIME_METHODS=FS,callMain -sFORCE_FILESYSTEM=1"
+  -DCMAKE_CXX_FLAGS="-fexceptions" \
+  -DCMAKE_EXE_LINKER_FLAGS="$COMMON_LDFLAGS -fexceptions -sASYNCIFY_STACK_SIZE=65536 \
+     -sMODULARIZE=1 -sEXPORT_NAME=OpenFPGALoader -sINVOKE_RUN=0 -sENVIRONMENT=web \
+     -sEXPORTED_FUNCTIONS=_main,_malloc,_free -sEXPORTED_RUNTIME_METHODS=FS,ccall -sFORCE_FILESYSTEM=1"
 emmake make -j"$(nproc)" openFPGALoader
 cp openFPGALoader.js "$OUT/openfpgaloader.js"
 cp openFPGALoader.wasm "$OUT/openfpgaloader.wasm"

@@ -22,35 +22,68 @@ function loadScript() {
   return loaderScript;
 }
 
-// Ask for the Tang (a user gesture is needed for this), then run openFPGALoader
-// on the bitstream. flash: write the SPI flash (-f), else load the SRAM (-m).
-export async function programTang(bitstream, flash, log, progress) {
+export async function connectTang() {
   if (!webUsbAvailable()) throw new Error('WebUSB is not available: use Chrome or Edge');
-  const granted = await navigator.usb.getDevices();
-  if (!granted.some(d => d.vendorId === TANG.vendorId && d.productId === TANG.productId))
-    await navigator.usb.requestDevice({ filters: [TANG] });
+  const devices = (await navigator.usb.getDevices())
+    .filter(d => d.vendorId === TANG.vendorId && d.productId === TANG.productId);
+  const tang = devices.length === 1 ? devices[0] : await navigator.usb.requestDevice({ filters: [TANG] });
+  try {
+    await tang.open();
+    if (!tang.configuration) await tang.selectConfiguration(1);
+    await tang.claimInterface(0);
+  } catch (error) {
+    throw new Error(`Cannot open the Tang's JTAG USB interface: ${error.message || error}. ` +
+      'Close any other programmer using the board and check that interface 0 uses WinUSB on Windows.',
+      { cause: error });
+  } finally {
+    if (tang.opened) await tang.close();
+  }
+  return tang;
+}
+
+// Invoke main through ccall so WebUSB suspensions, the final result and errors
+// all belong to the same promise. Emscripten's callMain returns on suspension.
+async function runProgrammer(mod, args) {
+  const encoded = args.map(arg => new TextEncoder().encode(arg));
+  const pointerBytes = (args.length + 1) * Uint32Array.BYTES_PER_ELEMENT;
+  const byteCount = encoded.reduce((size, arg) => size + arg.length + 1, pointerBytes);
+  const argv = mod._malloc(byteCount);
+  if (!argv) throw new Error('Could not allocate arguments for openFPGALoader');
+  try {
+    const pointers = new Uint32Array(mod.HEAPU8.buffer, argv, args.length + 1);
+    let position = argv + pointerBytes;
+    for (const [index, bytes] of encoded.entries()) {
+      pointers[index] = position;
+      mod.HEAPU8.set(bytes, position);
+      position += bytes.length;
+      mod.HEAPU8[position++] = 0;
+    }
+    pointers[args.length] = 0;
+    return await mod.ccall('main', 'number', ['number', 'number'], [args.length, argv], { async: true });
+  } finally {
+    mod._free(argv);
+  }
+}
+
+export async function programTang(tang, bitstream, flash, log, progress) {
   const factory = await loadScript();
-  let done;
-  const exited = new Promise(r => { done = r; });
-  const say = line => {
-    log(line);
-    const m = /(\d+(?:\.\d+)?)%/.exec(line);
-    if (m && progress) progress(parseFloat(m[1]), line);
+  const say = text => {
+    for (const line of text.split(/[\r\n]+/).filter(Boolean)) {
+      log(line);
+      const m = /(\d+(?:\.\d+)?)%/.exec(line);
+      if (m && progress) progress(parseFloat(m[1]), line);
+    }
   };
   const mod = await factory({
     print: say,
     printErr: say,
-    onExit: code => done(code),
     // Emscripten requests openFPGALoader.wasm, but the Pages artifact is lowercase.
     locateFile: f => new URL(f.endsWith('.wasm') ? 'openfpgaloader.wasm' : f, loaderDir).href,
   });
-  mod.FS.writeFile('/bitstream.fs', new Uint8Array(bitstream));
-  try {
-    mod.callMain(['-b', 'tangnano20k', flash ? '-f' : '-m', '/bitstream.fs']);
-  } catch (e) {
-    if (!(e && e.name === 'ExitStatus')) throw e;
-    done(e.status);
-  }
-  const code = await exited;
+  if (!mod.ccall) throw new Error('The WebUSB programmer has been updated. Reload this page and try again.');
+  mod.FS.writeFile('/bitstream.fs', bitstream);
+  const args = ['openFPGALoader', '-b', 'tangnano20k', flash ? '-f' : '-m'];
+  if (tang.serialNumber) args.push('--usb-serial-num', tang.serialNumber);
+  const code = await runProgrammer(mod, [...args, '/bitstream.fs']);
   if (code !== 0) throw new Error(`openFPGALoader exited with ${code}`);
 }

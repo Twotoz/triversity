@@ -192,6 +192,7 @@
             <a id="fpgaDownload" class="action link-action" href="#" download>Download .fs</a>
             <button type="button" id="btnFpga" class="action primary" disabled>Flash FPGA</button>
           </div>
+          <p class="hint" id="fpgaCli" hidden>For the downloaded file, run <code id="fpgaCommand"></code></p>
           <div id="fpgaProgress" class="progress-container" aria-live="polite" hidden>
             <div class="progress-labels"><span id="fpgaProgressText">Preparing…</span><span id="fpgaPct">0%</span></div>
             <div class="progress-track"><div id="fpgaBar" class="progress-bar"></div></div>
@@ -202,10 +203,10 @@
           </details>
         </div>
         <details class="help">
-          <summary>Connection help</summary>
+          <summary>FPGA connection and ID-code help</summary>
           <p>Use the Tang's own USB-C. The browser asks for the Tang the first time: choose the <em>JTAG Debugger</em> / <em>USB Serial Converter</em> (0403:6010).</p>
           <p>Windows: the Tang's first interface needs the WinUSB driver once. In <a href="https://zadig.akeo.ie/" target="_blank" rel="noopener noreferrer">Zadig</a> choose <em>Options &gt; List All Devices</em>, the Tang's <em>Interface 0</em>, then <em>WinUSB</em>. Linux and macOS need nothing extra.</p>
-          <p>Without a browser: <code>openFPGALoader -b tangnano20k -f triversity_lcd.fs</code> (without <code>-f</code>: until the next power-up).</p>
+          <p>If Gowin Programmer reports <code>different id-code</code>, check that you have a Tang Nano 20K. Its GW2AR-18C reports JTAG ID <code>0x0000081b</code>. Use the web flasher or the openFPGALoader command next to the download.</p>
         </details>
       </section>
 

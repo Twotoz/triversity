@@ -60,6 +60,26 @@ runs:
         esac
         asset=${asset:-$source}; asset=${asset%.fs}$suffix.fs
         fpga/build.sh
+        # A Gowin .fs stores the target ID in the 64-bit 0x06 header record.
+        python3 - "fpga/build/$source" <<'PY'
+        import sys
+
+        path = sys.argv[1]
+        idcode = None
+        with open(path, encoding="ascii") as bitstream:
+            for line in bitstream:
+                record = line.strip()
+                if record.startswith("00111011"):  # 0x3b starts the frame data
+                    break
+                if len(record) == 64 and record.startswith("00000110"):
+                    idcode = int(record[-32:], 2)
+                    break
+        if idcode is None:
+            sys.exit(f"{path}: missing Gowin IDCODE header")
+        if idcode != 0x0000081B:
+            sys.exit(f"{path}: IDCODE 0x{idcode:08x}, expected 0x0000081b for Tang Nano 20K")
+        print(f"{path}: Tang Nano 20K IDCODE 0x{idcode:08x}")
+        PY
         mkdir -p "$RUNNER_TEMP/bitstream"
         cp "fpga/build/$source" "$RUNNER_TEMP/bitstream/$asset"
         cp fpga/build/placement.txt "$RUNNER_TEMP/bitstream/$asset.placement.txt"

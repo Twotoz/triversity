@@ -50,12 +50,25 @@ demodulates once and shows the picture with an on-screen menu.
 
 ## Flashing
 
-[Web flasher](https://twotoz.github.io/triversity/): the C5 firmware onto
-each XIAO over USB (Chrome or Edge), and the Tang Nano 20K bitstream as a
-download with its `openFPGALoader` command (browsers cannot reach the Tang's
-USB debugger). Every push to `main` that changes the firmware or the FPGA
-design publishes a release (`release.yml`); `pages.yml` mirrors the newest
-releases into the flasher.
+Use the [web flasher](https://twotoz.github.io/triversity/) in desktop Chrome
+or Edge to program each XIAO and the Tang Nano 20K over their own USB ports.
+For a downloaded FPGA bitstream, run the `openFPGALoader` command shown next
+to the download.
+
+Gowin Programmer can reject the Apicula-generated `.fs` files with
+`different id-code`. The Tang Nano 20K has a `GW2AR-18C` and reports JTAG
+ID `0x0000081b`, which is shared by other `GW2A(R)-18(C)` parts. If the
+board is a Tang Nano 20K and reports that ID, use the web flasher or
+`openFPGALoader`. For the LCD build:
+
+```sh
+openFPGALoader -b tangnano20k --detect
+openFPGALoader -b tangnano20k triversity_lcd.fs    # temporary SRAM test
+openFPGALoader -b tangnano20k -f triversity_lcd.fs # persistent SPI flash
+```
+
+Pushes to `main` that change the firmware or FPGA design publish a release
+(`release.yml`). The Pages workflow mirrors recent releases into the web flasher.
 
 ### Bitstreams
 

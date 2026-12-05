@@ -1,0 +1,39 @@
+--- a/src/gowin.cpp
++++ b/src/gowin.cpp
+@@ -1031,19 +1031,17 @@
+ 	}
+ 
+ 	if (is_gw2a) {
+-		uint8_t jtx[len];
+-		uint8_t jrx[len];
+-		if (rx)
+-			len++;
+-		if (tx != NULL) {
+-			for (uint32_t i = 0; i < len; i++)
+-				jtx[i] = FsParser::reverseByte(tx[i]);
+-		}
++		// The GW2A shifts one extra byte when reading to recover the delayed SPI bits.
++		const uint32_t shift_len = len + (rx ? 1 : 0);
++		uint8_t jtx[shift_len];
++		uint8_t jrx[shift_len];
++		for (uint32_t i = 0; i < shift_len; i++)
++			jtx[i] = tx && i < len ? FsParser::reverseByte(tx[i]) : 0;
+ 		bool ret = send_command(0x16);
+ 		if (!ret)
+ 			return -1;
+ 		_jtag->set_state(Jtag::EXIT2_DR);
+-		_jtag->shiftDR(jtx, (rx)? jrx:NULL, 8*len);
++		_jtag->shiftDR(jtx, rx ? jrx : NULL, 8 * shift_len);
+ 		if (rx) {
+ 			for (uint32_t i=0; i < len; i++) {
+ 				rx[i] = FsParser::reverseByte(jrx[i]>>1) |
+@@ -1095,8 +1093,7 @@
+ 
+ 	if (is_gw2a) {
+ 		uint8_t rx[3];
+-		uint8_t tx[3];
+-		tx[0] = FsParser::reverseByte(cmd);
++		uint8_t tx[3] = {FsParser::reverseByte(cmd), 0, 0};
+ 
+ 		do {
+ 			bool ret = send_command(0x16);

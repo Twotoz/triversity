@@ -27,7 +27,7 @@ export async function connectTang() {
 }
 
 export async function programTang(tang, bitstream, flash, log, progress) {
-  const worker = new Worker(new URL('./fpga-worker.js', import.meta.url));
+  const worker = new Worker(new URL('./fpga-worker.js?v=gw2a-spi', import.meta.url));
   try {
     await new Promise((resolve, reject) => {
       worker.onmessage = ({ data }) => {

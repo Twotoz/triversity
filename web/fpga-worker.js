@@ -1,9 +1,10 @@
 // Each worker handles one programming attempt and owns its WASM instance.
-const loaderDir = new URL('./fpga/', self.location.href);
+const workerUrl = new URL(self.location.href);
+const loaderDir = new URL('./fpga/', workerUrl);
 
 function loaderAsset(name) {
   const url = new URL(name, loaderDir);
-  url.searchParams.set('v', 'worker');
+  url.search = workerUrl.search;
   return url.href;
 }
 

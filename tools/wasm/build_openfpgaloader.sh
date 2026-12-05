@@ -5,8 +5,10 @@
 #     tools/wasm/build_openfpgaloader.sh <out_dir>
 # Output: <out_dir>/openfpgaloader.js and .wasm (MODULARIZE, async ccall, FS).
 set -euo pipefail
+SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
 OUT="$(realpath -m "${1:-web/fpga}")"
 LIBUSB_TAG=v1.0.30
+LIBUSB_PATCH="$SCRIPT_DIR/libusb-webusb-event-wait.patch"
 LIBFTDI_VER=1.5
 OFL_TAG=v1.2.0
 WORK="${WORK:-/tmp/ofl-wasm}"
@@ -19,13 +21,15 @@ export EM_PKG_CONFIG_PATH="$PKG_CONFIG_PATH"
 COMMON_LDFLAGS="-sASYNCIFY -sALLOW_MEMORY_GROWTH=1 -lembind"
 
 # ---- libusb (WebUSB backend) ----
-if [ ! -f "$P/lib/libusb-1.0.a" ]; then
+if [ ! -f "$P/lib/libusb-1.0.a" ] || ! cmp -s "$LIBUSB_PATCH" "$P/lib/libusb-webusb-event-wait.patch"; then
   rm -rf libusb && git clone --depth 1 -b "$LIBUSB_TAG" https://github.com/libusb/libusb.git
+  git -C libusb apply "$LIBUSB_PATCH"
   (cd libusb && ./autogen.sh --help >/dev/null 2>&1 || true
    [ -x configure ] || autoreconf -fi
    emconfigure ./configure --host=wasm32-unknown-emscripten --prefix="$P" --disable-shared --enable-static \
      --disable-udev --disable-examples-build --disable-tests-build
    emmake make -j"$(nproc)" install)
+  cp "$LIBUSB_PATCH" "$P/lib/libusb-webusb-event-wait.patch"
 fi
 
 # ---- libftdi1 ----

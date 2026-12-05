@@ -1,0 +1,44 @@
+--- a/libusb/os/events_posix.c
++++ b/libusb/os/events_posix.c
+@@ -40,8 +40,32 @@
+ #include <emscripten/atomic.h>
+ #include <emscripten/threading.h>
+ 
++/* Without shared memory, USB completion signals the waiter on this thread. */
++EM_JS(void, em_libusb_notify_async, (const _Atomic int* ptr), {
++	const waiters = Module['libusbEventWaiters'];
++	if (waiters) {
++		const wake = waiters.get(ptr);
++		if (wake) wake();
++	}
++});
++
+ EM_ASYNC_JS(void, em_libusb_wait_async, (const _Atomic int* ptr, int expected_value, int timeout), {
+-	await Atomics.waitAsync(HEAP32, ptr >> 2, expected_value, timeout).value;
++	if (typeof SharedArrayBuffer != 'undefined' && HEAP32.buffer instanceof SharedArrayBuffer) {
++		await Atomics.waitAsync(HEAP32, ptr >> 2, expected_value, timeout).value;
++		return;
++	}
++	if (timeout == 0 || HEAP32[ptr >> 2] != expected_value) return;
++	const waiters = Module['libusbEventWaiters'] || (Module['libusbEventWaiters'] = new Map());
++	await new Promise(resolve => {
++		let timer;
++		const wake = () => {
++			clearTimeout(timer);
++			waiters.delete(ptr);
++			resolve();
++		};
++		waiters.set(ptr, wake);
++		if (timeout >= 0) timer = setTimeout(wake, timeout);
++	});
+ });
+ 
+ static void em_libusb_wait(const _Atomic int *ptr, int expected_value, int timeout)
+@@ -159,6 +183,7 @@
+ #ifdef __EMSCRIPTEN__
+ 	event->has_event = 1;
+ 	emscripten_atomic_notify(&event->has_event, EMSCRIPTEN_NOTIFY_ALL_WAITERS);
++	em_libusb_notify_async(&event->has_event);
+ #endif
+ }
+ 

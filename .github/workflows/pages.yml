@@ -7,9 +7,9 @@ on:
   push:
     branches: [main]
     paths: ["web/**", "tools/prepare_pages.py", ".github/workflows/pages.yml"]
-  workflow_run:                       # a new web FPGA loader on main
-    workflows: ["Web FPGA loader"]
-    branches: [main]
+  workflow_run:
+    workflows: ["Web FPGA loader", "FPGA"]
+    branches: [main, fix/ntsc-chroma-grain, fix/clean-luma]
     types: [completed]
   workflow_dispatch:
 
@@ -25,6 +25,12 @@ concurrency:
 
 jobs:
   deploy:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.head_repository.full_name == github.repository &&
+      ((github.event.workflow_run.name == 'Web FPGA loader' && github.event.workflow_run.head_branch == 'main') ||
+      (github.event.workflow_run.name == 'FPGA' && github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_branch != 'main')))
     runs-on: ubuntu-latest
     environment:
       name: github-pages

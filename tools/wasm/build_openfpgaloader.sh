@@ -68,6 +68,8 @@ fi
 # Keep the final Asyncify link at -O1: optimizing the exception-enabled
 # module at Release's default -O3 can dominate the browser build time.
 rm -rf openFPGALoader && git clone --depth 1 -b "$OFL_TAG" https://github.com/trabucayre/openFPGALoader.git
+# Backport the GW2A SPI read buffer sizing from openFPGALoader 67f5defc.
+git -C openFPGALoader apply "$SCRIPT_DIR/openfpgaloader-gw2a-spi-bounds.patch"
 cd openFPGALoader && mkdir -p build && cd build
 emcmake cmake .. -DCMAKE_BUILD_TYPE=Release -DBUILD_STATIC=ON -DENABLE_UDEV=OFF -DENABLE_USB_SCAN=OFF \
   -DENABLE_CABLE_ALL=OFF -DENABLE_FTDI_BASED_CABLE=ON -DENABLE_CMSISDAP=OFF -DENABLE_LIBGPIOD=OFF \

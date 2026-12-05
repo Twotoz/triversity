@@ -366,7 +366,7 @@ module tri_top (
         .iq_word({trace_code_source, code, c_alive, vc, c_m, b_alive, vb, b_m, 1'b1, va, a_m}),
         .events(trace_events), .line_tick(trace_line_tick),
         .line_words({trace_buffer, trace_mix, trace_burst}),
-        .context_words({64'd0, 18'd0, fps_pred, fps_real, {gain_k8, sync_q}, trace_align,
+        .context_words({32'd0, field_trace, 18'd0, fps_pred, fps_real, {gain_k8, sync_q}, trace_align,
                         trace_rq, trace_quality, trace_mix, trace_buffer, trace_colour, trace_burst, trace_position}),
         .markers({pl_c, pl_b, pl_a}), .marker_valid({ev_c, ev_b, ev_a})
     );

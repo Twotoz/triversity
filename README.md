@@ -397,6 +397,49 @@ USB console: `T` status, `h` keys, `L` IQ LED, `` ` `` reboot to download.
 `fpga/build.sh` builds the bitstream (Yosys, nextpnr-himbaechel, Apicula);
 `openFPGALoader -b tangnano20k -f fpga/build/triversity.fs` flashes it.
 
+### LCD IQ debug
+
+Build the headless buffered LCD image with `LCD_IQ_DEBUG=1 fpga/build.sh`.
+The result is `fpga/build/triversity_lcd_iq_debug.fs`. It shows camera video
+on the LCD and uses the Tang Nano's onboard USB UART at 1,000,000 baud,
+8N1. The C5s use their stored RF settings. USB commands change the displayed
+FPGA source and noise filter or request captures.
+
+```sh
+openFPGALoader -b tangnano20k -m fpga/build/triversity_lcd_iq_debug.fs
+python fpga/sim/lcd_iq_debug.py --port COM18 --seconds 20 --output bench.bin
+python fpga/sim/lcd_iq_debug.py --input bench.bin --lines lines.csv --iq samples.npz
+```
+
+Replace `COM18` with the Tang Nano's USB serial port. The reader needs NumPy
+and pyserial for live USB capture. For a requested capture with only receiver
+B on the LCD, use `--source b --trigger manual --capture` with `--port`.
+The other source settings are `mix`, `a` and `c`. Both other IQ inputs
+continue to be recorded in single-receiver mode. `--filter on|off` controls
+the FPGA noise filter. `--trigger events|periodic|manual` controls automatic
+capture. Event mode also takes periodic snapshots. The SRAM load is temporary.
+
+Each snapshot contains 4,096 consecutive 40 MS/s samples, starting 2,048
+samples before the trigger. Each row has the aligned 3-bit I and 3-bit Q
+from A, B and C with marker validity, followed by the demodulator code and
+its selected source. The raw IQ is tapped at the combiner inputs. The
+demodulator code has the video pipeline's own delay. The capture also
+contains the latest 32 line observations, including burst amplitude and
+phase, porch noise, muted colour, H/V lock, receiver gains, mix weights,
+and the buffered LCD's concealment and pending-write state. The snapshot
+header includes C5 flags, C/N, channel, gain policy and marker age, FPGA
+quality scores, input-edge selection, alignment, V-sync error and
+events missed while a capture was pending.
+
+A separate USB heartbeat shows which C5 sample clocks are present even
+when A's clock stops and there is no new aligned IQ. Packets have the
+signature `A5 5A 44 31`, type, little-endian payload length and a CRC-16
+over the type, length and payload. The reader can replay the raw stream
+and export the line history and packed IQ samples. IQ timestamps count
+A sample-clock cycles modulo 2³².
+
+### Video pipeline
+
 - IQ path on C5 A's 40 MHz clock: capture of the three C5s, alignment of B and
   C to A, marker detection (a C5 sending a marker is left out for those
   samples), pre-detection MRC and the Rescue PLL

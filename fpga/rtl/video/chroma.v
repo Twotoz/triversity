@@ -269,7 +269,8 @@ module chroma #(
             trace_last_burst <= {kill, line_sync, valid_burst, phase_ok, porch_noise, amp};
     end
     assign trace_burst = {colour_muted, trace_last_burst};
-    assign trace_colour = {vh, phase_ok, recovery, ntsc_hold_left, saturation, fadj};
+    // bit 'NTSC hold' is not tracked by this decoder: 0
+    assign trace_colour = {vh, phase_ok, recovery, 1'b0, saturation, fadj};
 `endif
     // ---- chroma filters: two boxcars of n (pipelined; filters restart on a standard change) ----
     // The delay lines are 32-entry RAM rings (registered reads, the

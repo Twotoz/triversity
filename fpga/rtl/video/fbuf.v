@@ -133,6 +133,7 @@ module fbuf #(
     reg  [9:0] lcnt, pfl;                            // source lines since the field started, the last field's
     reg  [9:0] age;                                  // lines from the start of the shown field to the frame start
 `ifdef TRI_LCD_IQ_DEBUG
+    wire have_good_row = 1'b0;   // not tracked by this buffer
     reg [1:0] last_write;  // 0 none, 1 good, 2 repeated, 3 corrupt raw
     reg replaced_pending;
     wire repeat_line = line_skip && have_good_row && !wp[!line_info[0]];

@@ -61,6 +61,8 @@ if [ ! -f "$P/lib/libz.a" ]; then
 fi
 
 # ---- openFPGALoader: FTDI cables and Gowin only ----
+# Keep the final Asyncify link at -O1: optimizing the exception-enabled
+# module at Release's default -O3 can dominate the browser build time.
 rm -rf openFPGALoader && git clone --depth 1 -b "$OFL_TAG" https://github.com/trabucayre/openFPGALoader.git
 cd openFPGALoader && mkdir -p build && cd build
 emcmake cmake .. -DCMAKE_BUILD_TYPE=Release -DBUILD_STATIC=ON -DENABLE_UDEV=OFF -DENABLE_USB_SCAN=OFF \
@@ -68,7 +70,7 @@ emcmake cmake .. -DCMAKE_BUILD_TYPE=Release -DBUILD_STATIC=ON -DENABLE_UDEV=OFF 
   -DENABLE_REMOTEBITBANG=OFF -DENABLE_XILINX_VIRTUAL_CABLE_CLIENT=OFF -DENABLE_XILINX_VIRTUAL_CABLE_SERVER=OFF \
   -DENABLE_VENDORS_ALL=OFF -DENABLE_GOWIN_SUPPORT=ON -DZLIB_ROOT="$P" \
   -DCMAKE_CXX_FLAGS="-fexceptions" \
-  -DCMAKE_EXE_LINKER_FLAGS="$COMMON_LDFLAGS -fexceptions -sASYNCIFY_STACK_SIZE=65536 \
+  -DCMAKE_EXE_LINKER_FLAGS="$COMMON_LDFLAGS -O1 -fexceptions -sASYNCIFY_STACK_SIZE=65536 \
      -sMODULARIZE=1 -sEXPORT_NAME=OpenFPGALoader -sINVOKE_RUN=0 -sENVIRONMENT=web \
      -sEXPORTED_FUNCTIONS=_main,_malloc,_free -sEXPORTED_RUNTIME_METHODS=FS,ccall -sFORCE_FILESYSTEM=1"
 emmake make -j"$(nproc)" openFPGALoader

@@ -3,7 +3,7 @@
 // https://github.com/Twotoz/C5VRX) by Twotoz and the C5VRX contributors: the
 // download key, the bootloader handshake and the C5 watchdog reset are theirs.
 import { ESPLoader, Transport } from './esptool.js';
-import { programTang, webUsbAvailable } from './fpga.js';
+import { connectTang, programTang, webUsbAvailable } from './fpga.js';
 
 const $ = id => document.getElementById(id);
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -299,16 +299,20 @@ $('btnFpga').addEventListener('click', async () => {
   if (busy || !f) return;
   busy = true; updateButtons(); showFpgaBuild(); $('fpgaLogBox').open = true;
   try {
+    fpgaProgress(0, 'Opening Tang Nano 20K USB interface…');
+    const tang = await connectTang();
     fpgaProgress(0, 'downloading');
     const r = await fetch(assetUrl(f));
     if (!r.ok) throw new Error(`${f.name}: HTTP ${r.status}`);
     const bits = new Uint8Array(await r.arrayBuffer());
     fpgaLog(`${toFlash ? 'Writing' : 'Loading'} ${f.name} (${bits.length} bytes)…`);
-    await programTang(bits, toFlash, fpgaLog, (p, t) => fpgaProgress(Math.min(100, Math.round(p)), t));
+    fpgaProgress(0, toFlash ? 'Starting flash programmer…' : 'Starting SRAM load…');
+    await programTang(tang, bits, toFlash, fpgaLog, (p, t) => fpgaProgress(Math.min(100, Math.round(p)), t));
     fpgaProgress(100, 'done');
     fpgaLog(toFlash ? 'Done: the Tang starts this build at every power-up.'
                     : 'Done: the Tang runs this build until the next power-up.');
   } catch (e) {
+    fpgaProgress(0, 'Programming stopped');
     fpgaLog(`${e.message || e}`, 'err');
     if (e && e.name !== 'NotFoundError') alert(`Tang: ${e.message || e}`);
   } finally { busy = false; updateButtons(); showFpgaBuild(); }

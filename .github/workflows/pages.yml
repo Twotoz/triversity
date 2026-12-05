@@ -31,17 +31,26 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-        with: { ref: main }
+        with: { ref: main, fetch-depth: 0 }
       - name: Site
         env: { GH_TOKEN: "${{ github.token }}" }
         run: python3 tools/prepare_pages.py site
       - name: Web FPGA loader (openFPGALoader as WebAssembly, the newest from main)
+        id: loader
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          id=$(gh run list -R "$GITHUB_REPOSITORY" -w web-fpga.yml -b main -s success -L 1 --json databaseId -q '.[0].databaseId')
-          if [ -n "$id" ]; then gh run download "$id" -R "$GITHUB_REPOSITORY" -n web-fpga-loader -D site/fpga; ls -la site/fpga
+          read -r id sha < <(gh run list -R "$GITHUB_REPOSITORY" -w web-fpga.yml -b main -s success -L 1 --json databaseId,headSha -q '.[] | [.databaseId, .headSha] | @tsv') || true
+          if [ -n "$id" ]; then
+            if ! git diff --quiet "$sha" HEAD -- tools/wasm/; then
+              echo 'Waiting for Web FPGA loader to build the current runtime before deploying Pages.'
+              echo 'ready=false' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            gh run download "$id" -R "$GITHUB_REPOSITORY" -n web-fpga-loader -D site/fpga
           else echo "no web FPGA loader built yet: the Tang buttons stay without it"; fi
       - uses: actions/upload-pages-artifact@v3
+        if: steps.loader.outputs.ready != 'false'
         with: { path: site }
       - id: deployment
+        if: steps.loader.outputs.ready != 'false'
         uses: actions/deploy-pages@v4

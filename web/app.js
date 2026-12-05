@@ -35,13 +35,17 @@ async function loadReleases() {
   }
   for (const s of [sel, $('fpgaRelease')]) {
     s.innerHTML = '';
-    if (!releases.length) s.innerHTML = '<option>No Triversity builds published yet</option>';
+    const previews = document.createElement('optgroup');
+    previews.label = 'Pull request previews';
     releases.forEach((rel, i) => {
+      if (rel.preview && s === sel) return;
       const o = document.createElement('option');
       o.value = i;
-      o.textContent = `${rel.tag}${i === 0 ? ' (latest)' : ''}`;
-      s.appendChild(o);
+      o.textContent = rel.preview ? rel.name : `${rel.tag}${i === 0 ? ' (latest)' : ''}`;
+      (rel.preview ? previews : s).appendChild(o);
     });
+    if (previews.children.length) s.appendChild(previews);
+    if (!s.options.length) s.innerHTML = '<option>No Triversity builds published yet</option>';
   }
   showRelease();
   showFpga();

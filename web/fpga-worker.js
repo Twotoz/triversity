@@ -1,12 +1,7 @@
 // Each worker handles one programming attempt and owns its WASM instance.
 const workerUrl = new URL(self.location.href);
-const loaderDir = new URL('./fpga/', workerUrl);
-
-function loaderAsset(name) {
-  const url = new URL(name, loaderDir);
-  url.search = workerUrl.search;
-  return url.href;
-}
+const scriptUrl = new URL('./fpga/openfpgaloader.js', workerUrl);
+scriptUrl.search = workerUrl.search;
 
 function sendLog(text) {
   const plain = text.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '');
@@ -65,31 +60,45 @@ self.addEventListener('unhandledrejection', event => {
   sendError(event.reason);
 });
 
-self.onmessage = async ({ data: { serialNumber, buffer, flash } }) => {
+async function program(mod, { serialNumber, buffer, flash }) {
+  mod.FS.writeFile('/bitstream.fs', new Uint8Array(buffer), { canOwn: true });
+  const args = ['openFPGALoader', '-b', 'tangnano20k', flash ? '-f' : '-m'];
+  if (serialNumber) args.push('--usb-serial-num', serialNumber);
+  const code = await runProgrammer(mod, [...args, '/bitstream.fs']);
+  if (code !== 0) throw new Error(`openFPGALoader exited with ${code}`);
+}
+
+self.onmessage = async ({ data: { module } }) => {
   const output = nativeOutput();
   const errors = nativeOutput();
   try {
     if (!navigator.usb) throw new Error('WebUSB in workers is not available in this browser');
-    importScripts(loaderAsset('openfpgaloader.js'));
+    importScripts(scriptUrl.href);
     const mod = await self.OpenFPGALoader({
       print: sendLog,
       printErr: sendLog,
       stdout: output.write,
       stderr: errors.write,
-      // Emscripten requests openFPGALoader.wasm; the Pages artifact is lowercase.
-      locateFile: name => loaderAsset(name.endsWith('.wasm') ? 'openfpgaloader.wasm' : name),
+      instantiateWasm(imports, receiveInstance) {
+        const instance = new WebAssembly.Instance(module, imports);
+        receiveInstance(instance, module);
+        return instance.exports;
+      },
     });
-    mod.FS.writeFile('/bitstream.fs', new Uint8Array(buffer), { canOwn: true });
-    const args = ['openFPGALoader', '-b', 'tangnano20k', flash ? '-f' : '-m'];
-    if (serialNumber) args.push('--usb-serial-num', serialNumber);
-    const code = await runProgrammer(mod, [...args, '/bitstream.fs']);
-    if (code !== 0) throw new Error(`openFPGALoader exited with ${code}`);
-    output.flush();
-    errors.flush();
-    self.postMessage({ type: 'done' });
+    self.onmessage = async ({ data }) => {
+      try {
+        await program(mod, data);
+        output.flush();
+        errors.flush();
+        self.postMessage({ type: 'done' });
+      } catch (error) {
+        output.flush();
+        errors.flush();
+        sendError(error);
+      }
+    };
+    self.postMessage({ type: 'ready' });
   } catch (error) {
-    output.flush();
-    errors.flush();
     sendError(error);
   }
 };

@@ -4,6 +4,7 @@
 // WebUSB; the same code as `openFPGALoader -b tangnano20k -m / -f`.
 // Chrome / Edge only. On Windows interface 0 needs the WinUSB driver (Zadig).
 const TANG = { vendorId: 0x0403, productId: 0x6010 };
+const loaderDir = new URL('./fpga/', import.meta.url);
 
 export function webUsbAvailable() { return 'usb' in navigator; }
 
@@ -12,7 +13,7 @@ function loadScript() {
   if (!loaderScript) {
     loaderScript = new Promise((resolve, reject) => {
       const s = document.createElement('script');
-      s.src = 'fpga/openfpgaloader.js';
+      s.src = new URL('openfpgaloader.js', loaderDir).href;
       s.onload = () => resolve(window.OpenFPGALoader);
       s.onerror = () => reject(new Error('openfpgaloader.js not found (the web FPGA loader is not built yet)'));
       document.head.appendChild(s);
@@ -40,7 +41,8 @@ export async function programTang(bitstream, flash, log, progress) {
     print: say,
     printErr: say,
     onExit: code => done(code),
-    locateFile: f => 'fpga/' + f,
+    // Emscripten requests openFPGALoader.wasm, but the Pages artifact is lowercase.
+    locateFile: f => new URL(f.endsWith('.wasm') ? 'openfpgaloader.wasm' : f, loaderDir).href,
   });
   mod.FS.writeFile('/bitstream.fs', new Uint8Array(bitstream));
   try {

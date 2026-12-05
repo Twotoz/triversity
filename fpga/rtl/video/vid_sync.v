@@ -379,6 +379,31 @@ module vid_sync (
     wire clean_chroma = ans && !pal;
     wire signed [9:0] show_u = !clean_chroma ? cug : colour_muted ? 10'sd0 : chroma_core(u_filtered);
     wire signed [9:0] show_v = !clean_chroma ? cvg : colour_muted ? 10'sd0 : chroma_core(v_filtered);
+
+    // At ANS level zero, use a centered 1:2:1 FIR with 100 ns tap spacing.
+    // Its first null is at 5 MHz. The other levels already smooth horizontal
+    // luma, so use their existing response. Latch the choice before active video.
+    localparam [11:0] LUMA_FIR_DELAY = 12'd4;
+    reg luma_fir;
+    reg [79:0] luma_history;
+    reg [79:0] colour_history;
+    always @(posedge clk) begin
+        if (rst) luma_fir <= 1'b0;
+        else if (hc == 12'd1) luma_fir <= ans && nlev == 2'd0;
+        luma_history <= {luma_history[69:0], ny};
+        if (rst || colour_muted) colour_history <= 80'd0;
+        else colour_history <= {colour_history[59:0], show_u, show_v};
+    end
+    wire [9:0] center_y = luma_history[39:30];
+    wire [11:0] luma_sum = {2'b0, ny} + {1'b0, center_y, 1'b0} + {2'b0, luma_history[79:70]} + 12'd2;
+    wire [9:0] pixel_y = luma_fir ? luma_sum[11:2] : ny;
+    wire [9:0] conceal_y = luma_fir ? center_y : ny;
+    wire signed [9:0] pixel_u = luma_fir ? (colour_muted ? 10'sd0 : colour_history[79:70]) : show_u;
+    wire signed [9:0] pixel_v = luma_fir ? (colour_muted ? 10'sd0 : colour_history[69:60]) : show_v;
+    // Advance the filter by moving the two pixel sampling windows by its delay.
+    // Sync, porch measurements and concealment still see the original samples.
+    wire [11:0] pixel_delay = luma_fir ? LUMA_FIR_DELAY : 12'd0;
+
     wire [8:0]  nhi = nacc[21:13];            // the noise sum in units of 8192 (mean |dY| x 2.67)
     wire [1:0]  ntgt = nhi >= 9'd12 ? 2'd3 : nhi >= 9'd5 ? 2'd2 : nhi >= 9'd3 ? 2'd1 : 2'd0;
     wire        nwin = hc[11:6] == 6'd5 && hc[5:4] != 2'd3;   // hc 320..367
@@ -540,12 +565,12 @@ module vid_sync (
                 vline <= 10'd0; field_tog <= ~field_tog; aidx <= 10'd0; orow_n <= 8'd0;
             end
             // ---- active pixels ----
-            if (act && hc >= HSTART_V && px < PXN) begin
+            if (act && hc >= HSTART_V + pixel_delay && px < PXN) begin
                 if (dda + {2'd0, PXN} >= ACT_V) begin
                     dda <= dda + {2'd0, PXN} - ACT_V;
                     p_tick <= 1'b1; p_show <= show_cur; p_row0 <= bank_cur; p_px <= px;
-                    p_y <= ny; p_u <= show_u; p_v <= show_v;
-                    if ({1'b0, ny} < level_sum[9:1] + {9'd0, level_sum[0]} && low_px != 10'h3ff) low_px <= low_px + 10'd1;
+                    p_y <= pixel_y; p_u <= pixel_u; p_v <= pixel_v;
+                    if ({1'b0, conceal_y} < level_sum[9:1] + {9'd0, level_sum[0]} && low_px != 10'h3ff) low_px <= low_px + 10'd1;
                     px <= px + 10'd1;
                 end else dda <= dda + {2'd0, PXN};
             end
@@ -617,10 +642,10 @@ module vid_sync (
         // line: the main block set act and aidx at hc = 0
         if (hc == 12'd1) begin d_act <= act; d_ln <= aidx[8:0] - 9'd1; d_dda <= 12'd0; d_px <= 10'd0; end
         q_tick <= 1'b0;
-        if (d_act && hc >= HSTART && d_px < 10'd720) begin
+        if (d_act && hc >= HSTART + pixel_delay && d_px < 10'd720) begin
             if (d_dda + 12'd720 >= ACT) begin
                 d_dda <= d_dda + 12'd720 - ACT;
-                q_tick <= 1'b1; q_x <= d_px; q_ln <= d_ln; q_y <= ny; q_u <= show_u; q_v <= show_v;
+                q_tick <= 1'b1; q_x <= d_px; q_ln <= d_ln; q_y <= pixel_y; q_u <= pixel_u; q_v <= pixel_v;
                 d_px <= d_px + 10'd1;
             end else d_dda <= d_dda + 12'd720;
         end

@@ -17,6 +17,7 @@ SAMPLE_RATE = 40_000_000
 HEADER_BYTES, LINE_COUNT, LINE_BYTES = 128, 32, 16
 SAMPLE_OFFSET = HEADER_BYTES + LINE_COUNT * LINE_BYTES
 SOURCE = ("mix", "a", "b", "c")
+KP = ("default", "narrow", "wide", "adaptive")
 EVENTS = ("colour mute", "burst phase", "video lock", "fusion", "IQ fold",
           "concealment", "periodic", "manual")
 
@@ -136,6 +137,7 @@ def decode_capture(payload):
         "receivers": [receiver_status(header[16 + i * 4:20 + i * 4], tick) for i in range(3)],
         "filter": bits(header[28], 0),
         "force": SOURCE[bits(header[28], 1, 2)],
+        "kp_mode": KP[bits(header[28], 3, 2)],
         "lines": lines,
         "samples": samples,
     }
@@ -180,7 +182,8 @@ def show_capture(capture, previous_fields=None):
     print(f'#{capture["id"]} {capture["tick"] / SAMPLE_RATE:.3f}s [{event}] '
           f'{"PAL" if bits(mix, 30) else "NTSC"} lock={bits(mix,31)} '
           f'IQ source={capture["force"]} weights A/B/C={weights} '
-          f'fallback={bits(mix,24,2)} missed={capture["missed"]}')
+          f'fallback={bits(mix,24,2)} pll={"kp1/2" if bits(capture["quality"], 12) else "kp1/4"}'
+          f' ({capture["kp_mode"]}) missed={capture["missed"]}')
     print(f'  burst={burst["burst_amp"]} porch={burst["porch_noise"]} '
           f'phase={burst["phase_ok"]} H={burst["h_sync"]} valid={burst["burst_valid"]} muted={burst["muted"]} '
           f'V real/predicted={real}/{predicted}{field_delta} V reanchors={anchors} error={error:+d} samples '
@@ -191,8 +194,7 @@ def show_capture(capture, previous_fields=None):
         cn = "--" if rx["cn_db"] is None else f'{rx["cn_db"]:.1f}'
         print(f'  {"ABC"[i]} {gain} C/N={cn} chan={rx["channel"]} flags=0x{rx["flags"]:02x} '
               f'AFC={rx["afc_locked"]} video={rx["video"]} DC={rx["dc_needed"]} '
-              f'RQ={capture["rq"][i]} folded={bits(quality,i)} '
-              f'unclipped={bits(quality,3+i)} usable={bits(quality,6+i)} '
+              f'RQ={capture["rq"][i]} good={bits(quality,9+i)} usable={bits(quality,6+i)} '
               f'valid={stats["valid"]} power={stats["mean_power"]:.1f} '
               f'corners/jumps={stats["corners_pm"]}/{stats["jumps_pm"]} pm')
 
@@ -208,9 +210,10 @@ def read_packets(opts, reader):
     port = serial.Serial(port=None, baudrate=1_000_000, timeout=.2)
     port.port, port.dtr, port.rts = opts.port, False, False
     with port:
-        commands = {"mix": "m", "a": "a", "b": "b", "c": "c", "on": "f", "off": "n",
+        commands = {"default": "0", "narrow": "1", "wide": "2", "adaptive": "3",
+                    "mix": "m", "a": "a", "b": "b", "c": "c", "on": "f", "off": "n",
                     "events": "e", "periodic": "p", "manual": "h"}
-        for option in (opts.source, opts.filter, opts.trigger):
+        for option in (opts.source, opts.filter, opts.trigger, opts.kp):
             if option:
                 port.write(commands[option].encode("ascii"))
         if opts.capture:
@@ -245,6 +248,7 @@ def main():
     parser.add_argument("--seconds", type=float, default=12)
     parser.add_argument("--source", choices=SOURCE)
     parser.add_argument("--filter", choices=("on", "off"))
+    parser.add_argument("--kp", choices=KP, help="PLL loop gain: build default, narrow 1/4, wide 1/2, adaptive")
     parser.add_argument("--trigger", choices=("events", "periodic", "manual"))
     parser.add_argument("--capture", action="store_true", help="request an immediate capture")
     parser.add_argument("--output", type=Path, help="save the raw USB stream")
@@ -266,10 +270,10 @@ def main():
             if kind == 0:
                 version, heartbeat, flags = struct.unpack("<3I", payload)
                 clocks = "".join(name if bits(flags, i) else "-" for i, name in enumerate("ABC"))
-                status = (clocks, bits(flags, 3, 2), bits(flags, 5))
+                status = (clocks, bits(flags, 3, 2), bits(flags, 5), bits(flags, 8, 2))
                 if previous != status or heartbeat % 8 == 0:
                     print(f'USB heartbeat {heartbeat} build={version:07x} clocks={clocks} '
-                          f'source={SOURCE[status[1]]} noise-filter={status[2]}')
+                          f'source={SOURCE[status[1]]} noise-filter={status[2]} kp={KP[status[3]]}')
                 previous = status
                 beats += 1
                 continue

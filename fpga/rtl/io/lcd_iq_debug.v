@@ -12,6 +12,7 @@ module lcd_iq_debug #(
     input wire rx,
     output wire tx,
     output reg [1:0] force_source = 0,  // Mix, A, B, C
+    output reg [1:0] kp_mode = 0,       // PLL gain: build default, 1/4, 1/2, adaptive
     output reg noise_filter = 1,
     input wire [31:0] iq_word,
     input wire [5:0] events,
@@ -36,7 +37,7 @@ module lcd_iq_debug #(
     reg [31:0] sample_tick = 0, capture_id = 0, trigger_tick = 0;
     reg [15:0] missed = 0, saved_missed = 0;
     reg [7:0] saved_event = 0;
-    reg [2:0] saved_settings = 0;
+    reg [4:0] saved_settings = 0;
     reg [383:0] saved_context, saved_receivers;
     reg capture_ready = 0, capture_ack = 0;
     (* async_reg = "true" *) reg [1:0] ack_iq = 0;
@@ -85,6 +86,7 @@ module lcd_iq_debug #(
     reg [3:0] rx_state = 0;
     reg [7:0] rx_data;
     reg [1:0] usb_source = 0, usb_policy = 0;  // events, periodic, manual
+    reg [1:0] usb_kp = 0;
     reg usb_filter = 1, usb_manual = 0;
     // The Tang's BL616 USB bridge hangs (until a USB replug) when JTAG loads a
     // bitstream while its UART is busy, and drops bytes above ~85 kB/s. So the
@@ -100,7 +102,7 @@ module lcd_iq_debug #(
             link_left <= rx_data == "x" ? 0 : LINK_TICKS[$clog2(LINK_TICKS + 1)-1:0];
         else if (link_open) link_left <= link_left - 1'b1;
         if (rst_usb) begin
-            rx_state <= 0; rx_div <= 0; usb_source <= 0; usb_policy <= 0;
+            rx_state <= 0; rx_div <= 0; usb_source <= 0; usb_policy <= 0; usb_kp <= 0;
             usb_filter <= 1; usb_manual <= 0;
         end else if (rx_state == 0) begin
             if (!rx_sync[1]) begin rx_state <= 1; rx_div <= DIV / 2 - 1; end
@@ -113,6 +115,10 @@ module lcd_iq_debug #(
                 10: begin
                     rx_state <= 0;
                     if (rx_sync[1]) case (rx_data)
+                        "0": usb_kp <= 0;
+                        "1": usb_kp <= 1;
+                        "2": usb_kp <= 2;
+                        "3": usb_kp <= 3;
                         "m": usb_source <= 0;
                         "a": usb_source <= 1;
                         "b": usb_source <= 2;
@@ -132,16 +138,16 @@ module lcd_iq_debug #(
     end
     // Adjacent source changes can cross both bits; wait for two equal
     // samples of the synchronized settings before applying the new word.
-    (* async_reg = "true" *) reg [4:0] config_meta = 5'b00100, config_iq = 5'b00100;
-    reg [4:0] config_previous = 5'b00100;
+    (* async_reg = "true" *) reg [6:0] config_meta = 7'b0000100, config_iq = 7'b0000100;
+    reg [6:0] config_previous = 7'b0000100;
     reg [1:0] policy = 0;
     (* async_reg = "true" *) reg [2:0] manual_iq = 0;
     reg manual_pending = 0;
     always @(posedge clk_iq) begin
-        config_meta <= {usb_policy, usb_filter, usb_source};
+        config_meta <= {usb_kp, usb_policy, usb_filter, usb_source};
         config_iq <= config_meta;
         config_previous <= config_iq;
-        if (config_iq == config_previous) {policy, noise_filter, force_source} <= config_iq;
+        if (config_iq == config_previous) {kp_mode, policy, noise_filter, force_source} <= config_iq;
         manual_iq <= {manual_iq[1:0], usb_manual};
     end
 
@@ -176,7 +182,7 @@ module lcd_iq_debug #(
                 iq_start <= iq_write - PRE[ADDR_BITS-1:0];
                 trigger_tick <= sample_tick;
                 saved_event <= event_bits;
-                saved_settings <= {force_source, noise_filter};
+                saved_settings <= {kp_mode, force_source, noise_filter};
                 saved_context <= context_words;
                 saved_receivers <= receivers;
                 saved_missed <= missed;
@@ -240,7 +246,7 @@ module lcd_iq_debug #(
         read_iq <= iq_mem[iq_read];
         read_line <= line_mem[line_read];
     end
-    wire [1023:0] header = {96'd0, {29'd0, saved_settings},
+    wire [1023:0] header = {96'd0, {27'd0, saved_settings},
                            saved_receivers, saved_context,
                            2'd0, saved_event, saved_line_count, saved_missed,
                            trigger_tick - PRE, trigger_tick, capture_id};
@@ -309,7 +315,7 @@ module lcd_iq_debug #(
                 if (beat_due) begin
                     beat_due <= 0;
                     beat_id <= beat_id + 1'b1;
-                    beat_payload <= {24'd0, usb_policy, usb_filter, usb_source, clock_alive, beat_id, 4'd0, VERSION};
+                    beat_payload <= {22'd0, usb_kp, usb_policy, usb_filter, usb_source, clock_alive, beat_id, 4'd0, VERSION};
                 end
             end
         end

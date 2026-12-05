@@ -191,7 +191,7 @@ module tri_top (
     wire [5:0] code;
     wire [23:0] lg_w; wire [1:0] ans_lev;
 `ifdef TRI_LCD_IQ_DEBUG
-    wire [1:0] trace_force, trace_code_source;
+    wire [1:0] trace_force, trace_code_source, trace_kp;
     wire [31:0] trace_quality, trace_rq, trace_burst, trace_colour, trace_position, trace_buffer;
     wire trace_line_tick, trace_filter;
 `endif
@@ -204,7 +204,7 @@ module tri_top (
                       .en_b(en_b & b_alive & use_b), .en_c(en_c & c_alive & use_c),
                       .avail_b(b_alive & use_b), .avail_c(c_alive & use_c), .va(va), .vb(vb), .vc(vc), .code(code), .ref_lost(ref_lost), .ref_weak(ref_weak), .wts(lg_w)
 `ifdef TRI_LCD_IQ_DEBUG
-                      , .trace_force(trace_force), .trace_quality(trace_quality), .trace_rq(trace_rq),
+                      , .trace_force(trace_force), .trace_kp(trace_kp), .trace_quality(trace_quality), .trace_rq(trace_rq),
                         .trace_code_source(trace_code_source)
 `endif
                       );
@@ -362,7 +362,7 @@ module tri_top (
     lcd_iq_debug #(.USB_HZ(UI_HZ), .VERSION(`TRI_VERSION)) u_lcd_debug (
         .clk_iq(a_gclk), .rst_iq(rst), .clk_usb(clk_lcd), .rst_usb(rst_l),
         .clock_bits({clock_c_count[5], clock_b_count[5], clock_a_count[5]}),
-        .rx(log_rx), .tx(log_tx), .force_source(trace_force), .noise_filter(trace_filter),
+        .rx(log_rx), .tx(log_tx), .force_source(trace_force), .kp_mode(trace_kp), .noise_filter(trace_filter),
         .iq_word({trace_code_source, code, c_alive, vc, c_m, b_alive, vb, b_m, 1'b1, va, a_m}),
         .events(trace_events), .line_tick(trace_line_tick),
         .line_words({trace_buffer, trace_mix, trace_burst}),

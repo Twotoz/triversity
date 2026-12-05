@@ -116,7 +116,9 @@ module mrc3_trk (
     end
 endmodule
 
-module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: two C5s (A, B), C's tracker and products left out
+// KPA: the Rescue PLL's loop gain, 0 kp 1/4 always (the old loop), 1 adaptive
+// (kp 1/4 or 1/2 from the loop's own phase error, mrc3_model KP_*), 2 kp 1/2 always
+module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0, parameter KPA = 1) (   // HAS_C 0: two C5s (A, B), C's tracker and products left out
     input  wire       clk,
     input  wire       rst,
     input  wire [5:0] raw_a,        // {I2 I1 I0, Q2 Q1 Q0}, two's complement per component
@@ -130,6 +132,12 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
     output wire       ref_lost,
     output wire       ref_weak,      // align_bc: A poor or clearly worse than the best other branch
     output wire [23:0] wts          // logger: the weights in use {C, B, A}
+`ifdef TRI_LCD_IQ_DEBUG
+    , input wire [1:0] trace_force   // 0 Mix, 1 A, 2 B, 3 C
+    , input wire [1:0] trace_kp      // 0 KPA, 1 kp 1/4, 2 kp 1/2, 3 adaptive
+    , output wire [31:0] trace_quality, trace_rq
+    , output reg [1:0] trace_code_source
+`endif
 );
     reg [7:0] g_rom   [0:255];
     reg [7:0] isq_rom [0:511];
@@ -305,21 +313,49 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
     // (good at rq <= 440, bad from 470). The old 360 / 400 marks needed about
     // +5 dB: at the range edge (walks 2026-11-30: A and C at -3 dB, B +1 .. +5)
     // nothing took over while B's alignment to A's noise had dropped B.
-    // A also hands over when it is clearly worse than the best other branch
-    // (more than 40 rq, a few dB, for 12 of 15 snapshots), not only when it
-    // is lost: a weak reference otherwise rotates a strong B by its noise.
+    // A weak reference can rotate strong B/C signals by its noise. A stuck
+    // IQ word or noise clipped into the corners also looks like a constant
+    // envelope, so check sample activity and power before trusting rq.
     wire [2:0] good;
+    wire [2:0] iq_usable;
     wire       a_worse;
+    wire usable_b = avail_b && iq_usable[1];
+    wire usable_c = HAS_C && avail_c && iq_usable[2];
     reg  [9:0] rq_s [0:2];
     generate if (FAILOVER) begin : quality
         reg [3:0] score [0:2];
         reg [2:0] stable;
         reg [3:0] rel;
         reg       worse;
+        reg [5:0] activity_round;
+        reg [2:0] activity, stuck, clipped;
+        wire [2:0] changed = {
+            vc && {raw_c[5], raw_c[2]} != {rc[5], rc[2]},
+            vb && {raw_b[5], raw_b[2]} != {rb[5], rb[2]},
+            va && {raw_a[5], raw_a[2]} != {ra[5], ra[2]}
+        };
+        // 8192 samples cover more than three video lines. The porch and
+        // sync tip still rotate IQ during a flat or near-zero-IF picture.
+        always @(posedge clk) begin
+            if (rst) begin
+                activity_round <= 0;
+                activity <= 0;
+                stuck <= 0;
+            end else if (run0) begin
+                if (&idx0) activity_round <= activity_round + 1'b1;
+                if ((&idx0) && (&activity_round)) begin
+                    stuck <= ~(activity | changed);
+                    activity <= 0;
+                end else activity <= activity | changed;
+            end
+        end
         integer b;
-        wire [9:0] rq_q = m2j >= 16'd2048 ? rq : 10'd511;
-        wire [9:0] other = !avail_c || !HAS_C || (avail_b && rq_s[1] <= rq_s[2]) ? rq_s[1] : rq_s[2];
-        wire       others = avail_b || (HAS_C && avail_c);
+        // m2 holds 64 times the mean IQ power. Above 256, one or both
+        // components spend substantial time at the limits of the ADC.
+        wire clip_now = m2j >= 16'd16384 || (clipped[wj] && m2j >= 16'd14336);
+        wire [9:0] rq_q = m2j >= 16'd2048 && !clip_now && !stuck[wj] ? rq : 10'd511;
+        wire [9:0] other = !usable_c || (usable_b && rq_s[1] <= rq_s[2]) ? rq_s[1] : rq_s[2];
+        wire       others = usable_b || usable_c;
         wire signed [9:0] rq_d = $signed(rq_q) - $signed(rq_s[wj]);
         always @(posedge clk) begin
             if (rst) begin
@@ -328,13 +364,15 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
                 score[2] <= 4'd0;
                 rq_s[0] <= 10'd511; rq_s[1] <= 10'd511; rq_s[2] <= 10'd511;
                 rel <= 4'd0;
+                clipped <= 0;
             end else if (st == S_STORE) begin
+                clipped[wj] <= clip_now;
                 // averaged over rounds (1/8): one round's rq of noise (380-460 at
                 // 3-bit IQ) overlaps FM at 0 dB (370-435); the mean separates them
                 rq_s[wj] <= rq_s[wj] + {{3{rq_d[9]}}, rq_d[9:3]};
-                if (rq <= 10'd440 && m2j >= 16'd2048) begin
+                if (rq_q <= 10'd440) begin
                     if (!(&score[wj])) score[wj] <= score[wj] + 1'b1;
-                end else if (rq >= 10'd470 || m2j < 16'd2048) begin
+                end else if (rq_q >= 10'd470) begin
                     if (score[wj] != 0) score[wj] <= score[wj] - 1'b1;
                 end
                 // A against the best other branch, once a round (B, C from the last
@@ -359,9 +397,11 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
             else if (rel <= 4'd3) worse <= 1'b0;
         end
         assign good = stable;
+        assign iq_usable = ~(stuck | clipped);
         assign a_worse = worse;
     end else begin : no_quality
         assign good = 3'b001;
+        assign iq_usable = 3'b111;
         assign a_worse = 1'b0;
     end endgenerate
 
@@ -370,30 +410,38 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
     // When A is clearly worse than the best other branch the better one is
     // taken whatever its absolute quality (near 0 dB rq jitters around any
     // fixed mark and fell back to A's noise).
-    wire raw_b_ok = avail_b && v3[1] && (good[1] || a_worse);
-    wire raw_c_ok = HAS_C && avail_c && v3[2] && (good[2] || a_worse);
-    assign ref_lost = FAILOVER && (a_worse ||
-        (!good[0] && ((avail_b && good[1]) || (HAS_C && avail_c && good[2]))));
+    wire raw_b_ok = usable_b && v3[1] && (good[1] || a_worse);
+    wire raw_c_ok = usable_c && v3[2] && (good[2] || a_worse);
+    assign ref_lost = FAILOVER && ((a_worse && (usable_b || usable_c)) ||
+        ((!good[0] || !iq_usable[0]) && ((usable_b && good[1]) || (usable_c && good[2]))));
     assign poor_a = ref_lost;
-    assign ref_weak = FAILOVER && (!good[0] || a_worse);
-    // During a short A marker the existing rotated, aligned branches can
-    // still carry the picture. If A loses RF, its rotations are unreliable;
-    // select a proven B or C directly while A-based alignment reacquires.
-    wire need_backup = FAILOVER && (poor_a ||
-        (!v3[0] && !(en_b && v3[1]) && !(HAS_C && en_c && v3[2])));
+    assign ref_weak = FAILOVER && (!good[0] || !iq_usable[0] || a_worse);
+    // During a short A marker, keep using the aligned mix if a secondary
+    // actually contributes. Otherwise try a proven B or C directly.
+    wire need_backup;
     reg [1:0] source4;
     // the better of B and C (the lower rq), with a margin against toggling
     wire b_better = source4 == 2'd2 ? rq_s[1] + 10'd24 < rq_s[2] : rq_s[1] <= rq_s[2] + 10'd24;
     wire select_b = need_backup && raw_b_ok && (!raw_c_ok || b_better);
     wire select_c = need_backup && raw_c_ok && !select_b;
-    wire [1:0] source_n = select_b ? 2'd1 : select_c ? 2'd2 : 2'd0;
+    wire [1:0] automatic_source = select_b ? 2'd1 : select_c ? 2'd2 : 2'd0;
+`ifdef TRI_LCD_IQ_DEBUG
+    wire [1:0] source_n = trace_force == 0 ? automatic_source : trace_force - 2'd1;
+    wire use_combiner = trace_force == 0;
+    wire forced_valid = trace_force == 3 ? (HAS_C && avail_c && v3[2]) :
+                        trace_force == 2 ? (avail_b && v3[1]) : v3[0];
+    assign trace_rq = {2'd0, rq_s[2], rq_s[1], rq_s[0]};
+`else
+    wire [1:0] source_n = automatic_source;
+    wire use_combiner = 1'b1;
+`endif
     reg signed [4:0] backup_i3, backup_q3, c_i3_raw, c_q3_raw, cb_i2, cb_q2, cc_i2, cc_q2;
     always @(posedge clk) begin
         cb_i2 <= cb_i1; cb_q2 <= cb_q1; cc_i2 <= cc_i1; cc_q2 <= cc_q1;
         backup_i3 <= cb_i2; backup_q3 <= cb_q2; c_i3_raw <= cc_i2; c_q3_raw <= cc_q2;
     end
-    wire signed [4:0] raw_i = select_b ? backup_i3 : c_i3_raw;
-    wire signed [4:0] raw_q = select_b ? backup_q3 : c_q3_raw;
+    wire signed [4:0] raw_i = source_n == 2'd1 ? backup_i3 : c_i3_raw;
+    wire signed [4:0] raw_q = source_n == 2'd1 ? backup_q3 : c_q3_raw;
     wire [7:0] wa_eff = v3[0] ? w_use[0] : 8'd0;
     wire [7:0] wb_eff, wc_eff;
     generate if (FAILOVER) begin : mix
@@ -401,20 +449,23 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
         wire [7:0] target_b = en_b ? w_use[1] : 8'd0;
         wire [7:0] target_c = en_c ? w_use[2] : 8'd0;
         always @(posedge clk) begin
-            if (rst || !avail_b || poor_a) w_b <= 0;
+            if (rst || !usable_b || poor_a) w_b <= 0;
             else if (run3 && idx3[2:0] == 0 && w_b != target_b)
                 w_b <= w_b < target_b ? w_b + 1'b1 : w_b - 1'b1;
-            if (rst || !avail_c || poor_a) w_c <= 0;
+            if (rst || !usable_c || poor_a) w_c <= 0;
             else if (run3 && idx3[2:0] == 0 && w_c != target_c)
                 w_c <= w_c < target_c ? w_c + 1'b1 : w_c - 1'b1;
         end
-        assign wb_eff = avail_b && v3[1] ? w_b : 8'd0;
-        assign wc_eff = avail_c && v3[2] ? w_c : 8'd0;
+        assign wb_eff = use_combiner && usable_b && v3[1] ? w_b : 8'd0;
+        assign wc_eff = use_combiner && usable_c && v3[2] ? w_c : 8'd0;
     end else begin : no_mix
-        assign wb_eff = en_b && v3[1] ? w_use[1] : 8'd0;
-        assign wc_eff = en_c && v3[2] ? w_use[2] : 8'd0;
+        assign wb_eff = use_combiner && en_b && v3[1] ? w_use[1] : 8'd0;
+        assign wc_eff = use_combiner && en_c && v3[2] ? w_use[2] : 8'd0;
     end endgenerate
-    assign wts = {wc_eff, wb_eff, wa_eff};
+    assign need_backup = FAILOVER && (poor_a ||
+        (!v3[0] && !(en_b && wb_eff != 8'd0) && !(HAS_C && en_c && wc_eff != 8'd0)));
+    assign wts = source4 == 2'd1 ? 24'h00ff00 : source4 == 2'd2 ? 24'hff0000 :
+                 {wc_eff, wb_eff, wa_eff};
     wire [17:0] a_i, a_q;
     wire [35:0] b_i, b_q, c_i, c_q;
     mul9  u_ai (.a({1'b0, wa_eff}), .b({{4{ca_i3[4]}}, ca_i3}), .y(a_i));
@@ -436,7 +487,11 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
             for (ku = 0; ku < 3; ku = ku + 1) w_use[ku] <= pend[ku];
         end
         source4 <= rst ? 2'd0 : source_n;
-        valid4 <= (wa_eff != 0 || wb_eff != 0 || wc_eff != 0 || source_n != 0) && !rst;
+        valid4 <= !rst && (
+`ifdef TRI_LCD_IQ_DEBUG
+                   !use_combiner ? forced_valid :
+`endif
+                   (wa_eff != 0 || wb_eff != 0 || wc_eff != 0 || source_n != 0));
         zi4 <= source_n != 0 ? $signed({{7{raw_i[4]}}, raw_i, 12'd0}) : $signed({a_i[17:0], 6'd0}) + $signed(b_i[23:0]) + $signed(c_i[23:0]);
         zq4 <= source_n != 0 ? $signed({{7{raw_q[4]}}, raw_q, 12'd0}) : $signed({a_q[17:0], 6'd0}) + $signed(b_q[23:0]) + $signed(c_q[23:0]);
     end
@@ -451,6 +506,9 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
     end
     wire [15:0] phi_raw;
     wire [1:0] phi_src = {source_c_d[10], source_b_d[10]};
+`ifdef TRI_LCD_IQ_DEBUG
+    always @(posedge clk) trace_code_source <= rst ? 2'd0 : phi_src;
+`endif
     reg [1:0] prior_src;
     reg [15:0] phase_bias, last_phi, last_step;
     wire seam = FAILOVER && phi_src != prior_src;
@@ -471,26 +529,62 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0) (   // HAS_C 0: 
     // the PLL reads it at its step, d = (fo + fo[k-1]) / 4
     reg [15:0] disc [0:1023];
 `include "disc_rom.vh"
-    // Rescue PLL on phi[15:4] (mrc3_model.rescue50): e = p - th, fo = F/128 + e/4,
-    // F += e (saturating, 17 bits), th += fo (all from 0 at reset)
+    // Rescue PLL on phi[15:4] (mrc3_model.rescue50): e = p - th, fo = F/128 + kp e,
+    // F += e (kp 1/4) or 4 e (kp 1/2) (saturating, 17 bits), th += fo (all from 0
+    // at reset). The table index is (fo + fo[k-1]) / 4 clamped to -512..511.
     reg  [11:0] th;
     reg  signed [16:0] F;
-    reg  signed [10:0] fo_r;
+    reg  signed [11:0] fo_r;
+    reg         wide;
     wire signed [11:0] e  = phi[15:4] - th;
-    wire signed [10:0] fo = (F >>> 7) + (e >>> 2);
-    wire signed [17:0] Fn = F + e;
-    wire signed [11:0] fs = fo + fo_r;
+    wire signed [11:0] fo = (F >>> 7) + (wide ? (e >>> 1) : (e >>> 2));
+    wire signed [17:0] e_in = wide ? $signed({{4{e[11]}}, e, 2'b00}) : $signed({{6{e[11]}}, e});
+    wire signed [17:0] Fn = F + e_in;
+    wire signed [12:0] fs = fo + fo_r;
+    wire        [9:0]  fi = fs[12:11] == 2'b01 ? 10'h1ff : fs[12:11] == 2'b10 ? 10'h200 : fs[11:2];
     reg  [15:0] pq;
-    always @(posedge clk) pq <= disc[fs[11:2]];
+    always @(posedge clk) pq <= disc[fi];
     wire        run_phi = run_d[11];
+    // Adaptive gain: sum |e| over 2048 samples; wide -> narrow at once above
+    // KP_HI, narrow -> wide after KP_HOLD quiet blocks in a row below KP_LO.
+    localparam [22:0] KP_LO = 23'd214 << 11, KP_HI = 23'd150 << 11;
+    localparam [3:0]  KP_HOLD = 4'd8;
+`ifdef TRI_LCD_IQ_DEBUG
+    wire [1:0] kp_sel = trace_kp == 0 ? KPA[1:0] : trace_kp == 1 ? 2'd0 : trace_kp == 2 ? 2'd2 : 2'd1;
+`else
+    wire [1:0] kp_sel = KPA[1:0];
+`endif
+    reg  [22:0] e_acc;
+    reg  [10:0] e_cnt;
+    reg  [3:0]  quiet;
+    wire [11:0] e_abs = e[11] ? -e : e;
+    wire [22:0] e_sum = e_acc + e_abs;
     always @(posedge clk) begin
-        if (rst) begin th <= 12'd0; F <= 17'sd0; fo_r <= 11'sd0; end
-        else if (run_phi) begin
-            th <= th + {fo[10], fo};
+        if (rst) begin
+            th <= 12'd0; F <= 17'sd0; fo_r <= 12'sd0;
+            wide <= KPA == 2; e_acc <= 0; e_cnt <= 0; quiet <= 0;
+        end else if (run_phi) begin
+            th <= th + fo;
             F <= Fn[17] != Fn[16] ? {Fn[17], {16{~Fn[17]}}} : Fn[16:0];
             fo_r <= fo;
+            e_cnt <= e_cnt + 1'b1;
+            e_acc <= &e_cnt ? 23'd0 : e_sum;
+            if (&e_cnt) begin
+                if (kp_sel == 2'd0) wide <= 1'b0;
+                else if (kp_sel == 2'd2) wide <= 1'b1;
+                else if (wide) begin
+                    if (e_sum > KP_HI) begin wide <= 1'b0; quiet <= 0; end
+                end else if (e_sum < KP_LO) begin
+                    if (quiet == KP_HOLD - 1) wide <= 1'b1;
+                    else quiet <= quiet + 1'b1;
+                end else quiet <= 0;
+            end
         end
     end
     always @(posedge clk) code <= rst ? 6'd25 : pq[5:0];
+`ifdef TRI_LCD_IQ_DEBUG
+    // bits 0-5 (folded, unclipped) are not measured by this combiner: 0; bit 12 the PLL's kp 1/2
+    assign trace_quality = {14'd0, a_worse, poor_a, source4, 1'b0, wide, good, iq_usable, 6'd0};
+`endif
 endmodule
 `default_nettype wire

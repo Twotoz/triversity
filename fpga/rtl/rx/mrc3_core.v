@@ -131,6 +131,7 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0, parameter KPA = 
     output reg  [5:0] code,         // the Rescue PLL's code (the only demodulator)
     output wire       ref_lost,
     output wire       ref_weak,      // align_bc: A poor or clearly worse than the best other branch
+    output wire       ref_b,         // align_bc: A lost, B and C healthy: B is the reference (#36)
     output wire [23:0] wts          // logger: the weights in use {C, B, A}
 `ifdef TRI_LCD_IQ_DEBUG
     , input wire [1:0] trace_force   // 0 Mix, 1 A, 2 B, 3 C
@@ -149,6 +150,27 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0, parameter KPA = 
             3'd0, 3'd7: sq3 = 8'd4;   3'd1, 3'd6: sq3 = 8'd36;
             3'd2, 3'd5: sq3 = 8'd100; default:    sq3 = 8'd196;
         endcase
+    endfunction
+    function automatic rail3;         // a 3-bit component on its rail: +3 or -4
+        input [2:0] v;
+        rail3 = v == 3'b011 || v == 3'b100;
+    endfunction
+    // two samples {I, Q} in one quadrant, three cells apart on one axis (the
+    // low bits complementary, the same sign) with the other axis off centre
+    function automatic centre3;
+        input [2:0] v;
+        centre3 = v[1] == v[2] && v[0] == v[2];
+    endfunction
+    function automatic jump3;
+        input [5:0] now, prev;
+        reg same, step_i, step_q;
+        begin
+            same = now[5] == prev[5] && now[2] == prev[2];
+            step_i = (now[4:3] ^ prev[4:3]) == 2'b11 && now[4] == now[3];   // 0 <-> 3, -1 <-> -4 (not 1 <-> 2)
+            step_q = (now[1:0] ^ prev[1:0]) == 2'b11 && now[1] == now[0];
+            jump3 = same && ((step_i && !(centre3(now[2:0]) && centre3(prev[2:0]))) ||
+                             (step_q && !(centre3(now[5:3]) && centre3(prev[5:3]))));
+        end
     endfunction
     function automatic signed [4:0] cell3;   // 4 v + 2, -14..14
         input [2:0] v;
@@ -190,11 +212,18 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0, parameter KPA = 
     wire poor_a;
 
     // ---- trackers (B, C) -----------------------------------------------------------
+    // With B as the reference (ref_b) C's tracker measures C against B and
+    // starts over on each change of reference; B's own tracker idles.
+    reg  ref_b_r = 1'b0;
+    always @(posedge clk) ref_b_r <= !rst && ref_b;
+    wire ref_swap = ref_b != ref_b_r;
+    wire signed [4:0] rf_i1 = ref_b ? cb_i1 : ca_i1, rf_q1 = ref_b ? cb_q1 : ca_q1;
     wire signed [12:0] rb_i3, rb_q3, rc_i3, rc_q3;
     mrc3_trk u_tb (.clk(clk), .rst(rst), .run2(run2), .upd2(v2[0] & v2[1] & ~poor_a), .idx2(idx2), .ca_i1(ca_i1), .ca_q1(ca_q1),
                    .ck_i1(cb_i1), .ck_q1(cb_q1), .rk_i3(rb_i3), .rk_q3(rb_q3));
     generate if (HAS_C) begin : tc
-    mrc3_trk u_tc (.clk(clk), .rst(rst), .run2(run2), .upd2(v2[0] & v2[2] & ~poor_a), .idx2(idx2), .ca_i1(ca_i1), .ca_q1(ca_q1),
+    mrc3_trk u_tc (.clk(clk), .rst(rst || ref_swap), .run2(run2),
+                   .upd2(ref_b ? v2[1] & v2[2] : v2[0] & v2[2] & ~poor_a), .idx2(idx2), .ca_i1(rf_i1), .ca_q1(rf_q1),
                    .ck_i1(cc_i1), .ck_q1(cc_q1), .rk_i3(rc_i3), .rk_q3(rc_q3));
     end else begin : notc
     assign rc_i3 = 13'sd0; assign rc_q3 = 13'sd0;
@@ -328,7 +357,30 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0, parameter KPA = 
         reg [3:0] rel;
         reg       worse;
         reg [5:0] activity_round;
-        reg [2:0] activity, stuck, clipped;
+        reg [2:0] activity, stuck, clipped, folded;
+        // A C5 overdriven by its LNA close in folds its IQ lane (board
+        // 2026-12-06, corners / jumps per mille: A 91 / 105-140, B 97 / 117,
+        // the C5 without LNA 0 / 5-10). Its power stays under the clip mark
+        // and its rq looks good, so it was trusted: the failover could leave
+        // a clean C for a folding B. Two marks (lcd_iq_debug.py's): IQ in the
+        // corners (both components on a rail), and jumps (two samples in one
+        // quadrant three cells apart on an axis, the other axis off centre),
+        // which a band-limited carrier never makes. Heavy folding can miss the
+        // corners, so both count. Noise or FM at the AGC level (sim, to_raw3):
+        // under 20 corners and 55 jumps; noise on the board under 11 jumps.
+        reg [8:0] corner_n [0:2];
+        reg [9:0] jump_n [0:2];
+        integer fb;
+        wire [2:0] corner = {
+            vc && rail3(raw_c[5:3]) && rail3(raw_c[2:0]),
+            vb && rail3(raw_b[5:3]) && rail3(raw_b[2:0]),
+            va && rail3(raw_a[5:3]) && rail3(raw_a[2:0])
+        };
+        wire [2:0] jump = {
+            vc && v0[2] && jump3(raw_c, rc),
+            vb && v0[1] && jump3(raw_b, rb),
+            va && v0[0] && jump3(raw_a, ra)
+        };
         wire [2:0] changed = {
             vc && {raw_c[5], raw_c[2]} != {rc[5], rc[2]},
             vb && {raw_b[5], raw_b[2]} != {rb[5], rb[2]},
@@ -341,12 +393,27 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0, parameter KPA = 
                 activity_round <= 0;
                 activity <= 0;
                 stuck <= 0;
+                folded <= 0;
+                for (fb = 0; fb < 3; fb = fb + 1) begin corner_n[fb] <= 0; jump_n[fb] <= 0; end
             end else if (run0) begin
                 if (&idx0) activity_round <= activity_round + 1'b1;
                 if ((&idx0) && (&activity_round)) begin
                     stuck <= ~(activity | changed);
                     activity <= 0;
-                end else activity <= activity | changed;
+                    // per 8192 samples, on from 40 corners or 64 jumps per mille,
+                    // off under 20 and 32
+                    for (fb = 0; fb < 3; fb = fb + 1) begin
+                        if (corner_n[fb] >= 9'd328 || jump_n[fb] >= 10'd524) folded[fb] <= 1'b1;
+                        else if (corner_n[fb] < 9'd164 && jump_n[fb] < 10'd262) folded[fb] <= 1'b0;
+                        corner_n[fb] <= 0; jump_n[fb] <= 0;
+                    end
+                end else begin
+                    activity <= activity | changed;
+                    for (fb = 0; fb < 3; fb = fb + 1) begin
+                        if (corner[fb] && !(&corner_n[fb])) corner_n[fb] <= corner_n[fb] + 1'b1;
+                        if (jump[fb] && !(&jump_n[fb])) jump_n[fb] <= jump_n[fb] + 1'b1;
+                    end
+                end
             end
         end
         integer b;
@@ -397,7 +464,7 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0, parameter KPA = 
             else if (rel <= 4'd3) worse <= 1'b0;
         end
         assign good = stable;
-        assign iq_usable = ~(stuck | clipped);
+        assign iq_usable = ~(stuck | clipped | folded);
         assign a_worse = worse;
     end else begin : no_quality
         assign good = 3'b001;
@@ -424,7 +491,12 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0, parameter KPA = 
     wire b_better = source4 == 2'd2 ? rq_s[1] + 10'd24 < rq_s[2] : rq_s[1] <= rq_s[2] + 10'd24;
     wire select_b = need_backup && raw_b_ok && (!raw_c_ok || b_better);
     wire select_c = need_backup && raw_c_ok && !select_b;
-    wire [1:0] automatic_source = select_b ? 2'd1 : select_c ? 2'd2 : 2'd0;
+    // #36: with A lost and B and C healthy, B is the reference. Once C is
+    // aligned to B (align_bc) the mix runs B + C (source 3) instead of the
+    // single better one; until then, and during a B or C marker, the failover.
+    assign ref_b = FAILOVER && HAS_C && poor_a && usable_b && usable_c && (good[1] || a_worse);
+    wire fuse_bc = ref_b && en_c && raw_b_ok && raw_c_ok;
+    wire [1:0] automatic_source = fuse_bc ? 2'd3 : select_b ? 2'd1 : select_c ? 2'd2 : 2'd0;
 `ifdef TRI_LCD_IQ_DEBUG
     wire [1:0] source_n = trace_force == 0 ? automatic_source : trace_force - 2'd1;
     wire use_combiner = trace_force == 0;
@@ -442,7 +514,11 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0, parameter KPA = 
     end
     wire signed [4:0] raw_i = source_n == 2'd1 ? backup_i3 : c_i3_raw;
     wire signed [4:0] raw_q = source_n == 2'd1 ? backup_q3 : c_q3_raw;
-    wire [7:0] wa_eff = v3[0] ? w_use[0] : 8'd0;
+    // the reference slot: A, or B unrotated when B is the reference (source 3)
+    wire fused_b = source_n == 2'd3;
+    wire single = source_n == 2'd1 || source_n == 2'd2;
+    wire [7:0] wa_eff = fused_b ? (v3[1] ? w_use[1] : 8'd0) : v3[0] ? w_use[0] : 8'd0;
+    wire signed [4:0] rf_i3 = fused_b ? backup_i3 : ca_i3, rf_q3 = fused_b ? backup_q3 : ca_q3;
     wire [7:0] wb_eff, wc_eff;
     generate if (FAILOVER) begin : mix
         reg [7:0] w_b, w_c;
@@ -452,7 +528,7 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0, parameter KPA = 
             if (rst || !usable_b || poor_a) w_b <= 0;
             else if (run3 && idx3[2:0] == 0 && w_b != target_b)
                 w_b <= w_b < target_b ? w_b + 1'b1 : w_b - 1'b1;
-            if (rst || !usable_c || poor_a) w_c <= 0;
+            if (rst || !usable_c || (poor_a && !ref_b) || ref_swap) w_c <= 0;
             else if (run3 && idx3[2:0] == 0 && w_c != target_c)
                 w_c <= w_c < target_c ? w_c + 1'b1 : w_c - 1'b1;
         end
@@ -465,11 +541,11 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0, parameter KPA = 
     assign need_backup = FAILOVER && (poor_a ||
         (!v3[0] && !(en_b && wb_eff != 8'd0) && !(HAS_C && en_c && wc_eff != 8'd0)));
     assign wts = source4 == 2'd1 ? 24'h00ff00 : source4 == 2'd2 ? 24'hff0000 :
-                 {wc_eff, wb_eff, wa_eff};
+                 source4 == 2'd3 ? {wc_eff, wa_eff, 8'd0} : {wc_eff, wb_eff, wa_eff};
     wire [17:0] a_i, a_q;
     wire [35:0] b_i, b_q, c_i, c_q;
-    mul9  u_ai (.a({1'b0, wa_eff}), .b({{4{ca_i3[4]}}, ca_i3}), .y(a_i));
-    mul9  u_aq (.a({1'b0, wa_eff}), .b({{4{ca_q3[4]}}, ca_q3}), .y(a_q));
+    mul9  u_ai (.a({1'b0, wa_eff}), .b({{4{rf_i3[4]}}, rf_i3}), .y(a_i));
+    mul9  u_aq (.a({1'b0, wa_eff}), .b({{4{rf_q3[4]}}, rf_q3}), .y(a_q));
     mul18 u_bi (.a({10'd0, wb_eff}), .b({{5{rb_i3[12]}}, rb_i3}), .y(b_i));
     mul18 u_bq (.a({10'd0, wb_eff}), .b({{5{rb_q3[12]}}, rb_q3}), .y(b_q));
     generate if (HAS_C) begin : pc
@@ -492,8 +568,8 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0, parameter KPA = 
                    !use_combiner ? forced_valid :
 `endif
                    (wa_eff != 0 || wb_eff != 0 || wc_eff != 0 || source_n != 0));
-        zi4 <= source_n != 0 ? $signed({{7{raw_i[4]}}, raw_i, 12'd0}) : $signed({a_i[17:0], 6'd0}) + $signed(b_i[23:0]) + $signed(c_i[23:0]);
-        zq4 <= source_n != 0 ? $signed({{7{raw_q[4]}}, raw_q, 12'd0}) : $signed({a_q[17:0], 6'd0}) + $signed(b_q[23:0]) + $signed(c_q[23:0]);
+        zi4 <= single ? $signed({{7{raw_i[4]}}, raw_i, 12'd0}) : $signed({a_i[17:0], 6'd0}) + $signed(b_i[23:0]) + $signed(c_i[23:0]);
+        zq4 <= single ? $signed({{7{raw_q[4]}}, raw_q, 12'd0}) : $signed({a_q[17:0], 6'd0}) + $signed(b_q[23:0]) + $signed(c_q[23:0]);
     end
 
     // ---- combined angle and the Rescue PLL (mrc3_model.rescue50) ----
@@ -501,8 +577,9 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0, parameter KPA = 
     reg [10:0] source_b_d, source_c_d;
     always @(posedge clk) begin
         valid_d <= {valid_d[9:0], valid4};
-        source_b_d <= {source_b_d[9:0], source4 == 2'd1};
-        source_c_d <= {source_c_d[9:0], source4 == 2'd2};
+        // source 3 (B + C on B) sets both: its own seam against the A-led mix and the singles
+        source_b_d <= {source_b_d[9:0], source4[0]};
+        source_c_d <= {source_c_d[9:0], source4[1]};
     end
     wire [15:0] phi_raw;
     wire [1:0] phi_src = {source_c_d[10], source_b_d[10]};

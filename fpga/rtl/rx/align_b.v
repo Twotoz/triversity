@@ -11,7 +11,7 @@ module align_b (
 );
     align_bc #(.HAS_C(0)) u_align (
         .clk_b(clk_b), .clk_c(clk_b), .raw_b_in(raw_b_in), .raw_c_in(8'd0),
-        .clk_a(clk_a), .rst_a(rst_a), .ref_lost(ref_lost), .raw_a(raw_a),
+        .clk_a(clk_a), .rst_a(rst_a), .ref_lost(ref_lost), .ref_b(1'b0), .raw_a(raw_a),
         .raw_a_d(raw_a_d), .raw_b(raw_b), .raw_c(), .en_b(en_b), .en_c(),
         .b_alive(b_alive), .c_alive(), .lag_b(lag), .lag_c()
     );

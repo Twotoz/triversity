@@ -10,6 +10,8 @@ module align_bc #(parameter HAS_C = 1) (
     input  wire       ref_lost,              // independent evidence of an A fade; keep the FIFO moving
     input  wire       ref_weak,              // A's quality poor or clearly under another branch: a missing
                                              // peak is A's noise, not a bad delay; hold the branch
+    input  wire       ref_b,                 // A lost, B the reference (mrc3_core, #36): B holds its
+                                             // delay and C is aligned against B instead of A
     input  wire [7:0] raw_a,                // current A sample (clk_a)
     output wire [7:0] raw_a_d,              // A delayed to the centre of the search range
     output wire [7:0] raw_b, raw_c,
@@ -96,32 +98,44 @@ module align_bc #(parameter HAS_C = 1) (
     wire [1:0] at_edge, signal_lost;
     assign at_edge[0] = fill[0] < 6'd3 || fill[0] > 6'd61;
     assign at_edge[1] = fill[1] < 6'd3 || fill[1] > 6'd61;
+    // B as the reference (ref_b, #36): B keeps the delay it had (or the one
+    // it has on entry) and follows the clock drift like an aligned branch;
+    // only C is searched, against B. B's verified delay against A survives
+    // the hold, so a C aligned to B is aligned to A when B was. Without that
+    // C is dropped on the way back and both are acquired against A again.
+    wire bref = HAS_C && ref_b;
+    reg  bref_r = 1'b0, b_kept = 1'b0;
+    reg  [1:0] agree = 2'd0;                 // searches in a row that found the same delay against B
+    wire [1:0] track = {en[1], en[0] | bref};
     genvar lane;
     generate for (lane = 0; lane < 2; lane = lane + 1) begin : drift
         wire [6:0] buffered = {1'b0, fill[lane]};
         wire [6:0] target = {1'b0, previous_delay[lane]};
         assign advance[lane] = buffered > target;
         assign hold[lane] = target > buffered;
-        assign slip[lane] = en[lane] && (&slip_count[lane]) &&
+        assign slip[lane] = track[lane] && (&slip_count[lane]) &&
                             (advance[lane] || hold[lane]);
     end endgenerate
+    // the reference the delays are measured against: A, or B while A is lost
+    wire [7:0] ref_tap = bref ? t0[0] : a1;
     genvar witness;
     generate for (witness = 0; witness < 1 + HAS_C; witness = witness + 1) begin : carrier
         align_carrier_valid u_valid (
-            .clk(clk_a), .rst(rst_a || !en[witness]),
-            .a({a1[7], a1[3]}), .b({t0[witness][7], t0[witness][3]}),
+            .clk(clk_a), .rst(rst_a || !en[witness] || (bref && witness == 0)),
+            .a({ref_tap[7], ref_tap[3]}), .b({t0[witness][7], t0[witness][3]}),
             .lost(signal_lost[witness])
         );
     end endgenerate
     if (!HAS_C) assign signal_lost[1] = 1'b0;
-    wire start = state == START && alive[sel] && quiet[sel] == 0 && !at_edge[sel];
-    wire decide = state == DECIDE && alive[sel] && !at_edge[sel] && !ref_lost;
+    wire searching = !ref_lost || bref;
+    wire start = state == START && alive[sel] && quiet[sel] == 0 && !at_edge[sel] && !(bref && !sel);
+    wire decide = state == DECIDE && alive[sel] && !at_edge[sel] && searching;
     assign en_b = en[0]; assign en_c = en[1];
     assign lag_b = fill[0]; assign lag_c = fill[1];
 
     wire signed [7:0] sig_a, sig_other;
     wire marker_a, marker_other;
-    align_fm_signature u_sa (.clk(clk_a), .raw(a1), .shape(sig_a), .marker(marker_a));
+    align_fm_signature u_sa (.clk(clk_a), .raw(ref_tap), .shape(sig_a), .marker(marker_a));
     align_fm_signature u_sb (.clk(clk_a), .raw(t0[sel]), .shape(sig_other), .marker(marker_other));
 
     // Score every candidate against the same 51.2 us snapshot during
@@ -189,16 +203,24 @@ module align_bc #(parameter HAS_C = 1) (
     wire confirmed = desired_delay <= prev_delay + 7'd2 && prev_delay <= desired_delay + 7'd2;
     wire large_change = desired_delay > prev_delay + 7'd3 || prev_delay > desired_delay + 7'd3;
 
+    // a change of reference restarts any search in progress
     always @(posedge clk_a) begin
-        if (rst_a || ref_lost) begin state <= START; sel <= 0; end
+        bref_r <= !rst_a && bref;
+        // B entered as an A-aligned branch and kept its place throughout
+        if (rst_a || (bref && at_edge[0])) b_kept <= 1'b0;
+        else if (bref && !bref_r) b_kept <= en[0];
+    end
+    wire ref_change = bref != bref_r;
+    always @(posedge clk_a) begin
+        if (rst_a || !searching || ref_change) begin state <= START; sel <= bref; end
         else if (state != START && (!alive[sel] || at_edge[sel])) begin
             state <= START;
-            if (HAS_C) sel <= ~sel;
+            if (HAS_C) sel <= bref | ~sel;
         end else case (state)
             START: if (start) begin
                 full_search <= !en[sel] || (&short_searches[sel]);
                 state <= WARM; sample <= 0;
-            end else if (HAS_C) sel <= ~sel;
+            end else if (HAS_C) sel <= bref | ~sel;
             WARM: begin
                 sample <= sample + 1'b1;
                 if (sample == 11'd191) begin sample <= 0; interrupted <= 0; state <= SNAP; end
@@ -210,7 +232,7 @@ module align_bc #(parameter HAS_C = 1) (
                 if (sample == snap_end) begin
                     if (interrupted || marker_a || marker_other || slip[sel]) begin
                         state <= START;
-                        if (HAS_C) sel <= ~sel;
+                        if (HAS_C) sel <= bref | ~sel;
                     end else begin
                         candidate <= full_search ? 6'd0 : CENTRE - 6'd2;
                         peak <= 0; peak_power <= 0; peak_at <= CENTRE;
@@ -238,7 +260,7 @@ module align_bc #(parameter HAS_C = 1) (
                 review_at <= review_at + 1'b1;
                 if (review_at == LAST) state <= DECIDE;
             end
-            DECIDE: begin state <= START; if (HAS_C) sel <= ~sel; end
+            DECIDE: begin state <= START; if (HAS_C) sel <= bref | ~sel; end
             default: state <= START;
         endcase
     end
@@ -253,17 +275,28 @@ module align_bc #(parameter HAS_C = 1) (
             rp[k] <= rp[k] + 1'b1;
             // Track relative clock drift even while the other receiver is
             // being measured. The verified delay is separate from FIFO fill.
-            if (!en[k] || !(advance[k] || hold[k]) || slip[k]) slip_count[k] <= 0;
+            if (!track[k] || !(advance[k] || hold[k]) || slip[k]) slip_count[k] <= 0;
             else slip_count[k] <= slip_count[k] + 1'b1;
             if (slip[k]) rp[k] <= advance[k] ? rp[k] + 6'd2 : rp[k];
             if (quiet[k] != 0) quiet[k] <= quiet[k] - 1'b1;
             if (unmute[k] && quiet[k] == 1) begin en[k] <= 1; unmute[k] <= 0; end
-            if (ref_lost || at_edge[k] || signal_lost[k]) begin
+            if (k == 1 && (ref_change ? (bref ? !en[0] : !b_kept) : bref && at_edge[0])) begin
+                // C's delay was measured against a B that was not aligned to A
+                // (or B lost its place): fade C out and search it again
+                if (en[k]) quiet[k] <= 11'd2047;
+                en[k] <= 0; positioned[k] <= 0; unmute[k] <= 0;
+                short_searches[k] <= 0; misses[k] <= 0;
+            end else if (k == 0 && bref) begin
+                // B is the reference: its delay holds, the drift is followed (slip)
+                // entering unaligned: hold the tap where it is (no picture shift)
+                if (!bref_r && !en[k]) previous_delay[k] <= fill[k];
+                if (at_edge[k]) begin rp[k] <= wps[k] - 6'd32; previous_delay[k] <= 6'd32; end
+            end else if ((ref_lost && !bref) || at_edge[k] || signal_lost[k]) begin
                 if (at_edge[k]) rp[k] <= wps[k] - 6'd32;
                 if (en[k]) quiet[k] <= 11'd2047;
                 en[k] <= 0; positioned[k] <= 0; unmute[k] <= 0;
                 short_searches[k] <= 0; misses[k] <= 0;
-            end else if (!ref_lost && start && sel == k && !en[k] && !positioned[k]) begin
+            end else if (searching && start && sel == k && !en[k] && !positioned[k]) begin
                 rp[k] <= wps[k] - 6'd32;
             end else if (decide && sel == k) begin
                 if (!en[k]) begin
@@ -271,13 +304,19 @@ module align_bc #(parameter HAS_C = 1) (
                         rp[k] <= wps[k] + 6'd1 - desired_delay[5:0];
                         positioned[k] <= 1;
                         previous_delay[k] <= desired_delay[5:0];
-                        if (positioned[k] && confirmed) begin
+                        // Against B (both may be weak) the peak is broad: the runner-up
+                        // reaches ~95 % (sim +10 dB) and at +6 dB the peak wanders
+                        // over the whole range, so the old two agreeing searches
+                        // passed by chance (C fused 11 samples off: video RMSE 3.0
+                        // against 1.2 for B alone). Ask for three in a row.
+                        agree <= !(positioned[k] && confirmed) ? 2'd0 : (&agree) ? agree : agree + 1'b1;
+                        if (positioned[k] && confirmed && (!bref || agree != 0)) begin
                             // Let the retimed samples reach the combiner through
                             // the in-band marker receiver's 129-clock delay.
                             quiet[k] <= 11'd160;
                             unmute[k] <= 1;
                         end
-                    end
+                    end else agree <= 2'd0;
                 end else if (full_search && clear_peak && delay_ok && large_change) begin
                     // A better distant peak: fade out before changing which sample
                     // the combiner sees. Reacquire on a fresh snapshot afterwards.
@@ -288,7 +327,7 @@ module align_bc #(parameter HAS_C = 1) (
                     short_searches[k] <= full_search ? 0 : short_searches[k] + 1'b1;
                     if (full_search && clear_peak && delay_ok && confirmed)
                         previous_delay[k] <= desired_delay[5:0];
-                end else if (!ref_weak) begin
+                end else if (!ref_weak || bref) begin
                     misses[k] <= misses[k] + 1'b1;
                     if (misses[k] == 2) begin
                         en[k] <= 0; positioned[k] <= 0; quiet[k] <= 11'd2047;

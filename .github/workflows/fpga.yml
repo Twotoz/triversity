@@ -45,6 +45,8 @@ jobs:
         run: python fpga/sim/run_fade_failover_tb.py
       - name: Range edge, A and C in noise, B carries at 0 dB
         run: python fpga/sim/run_edge_failover_tb.py --db=0
+      - name: B and C fused on B when A is lost, a folding C5 dropped
+        run: python fpga/sim/run_ref_free_tb.py --db=10 && python fpga/sim/run_ref_free_tb.py --scenario=close --db=10 --db-c=25
       - name: B / C alignment with independent timing and carrier offsets
         run: python fpga/sim/run_align_tb.py
       - name: Markers

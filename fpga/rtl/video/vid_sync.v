@@ -378,19 +378,19 @@ module vid_sync (
     end
     // Soft coring removes small fluctuations around neutral without a
     // discontinuity as a real colour crosses the threshold.
+    // Rounding and the step of 4 towards 0 in one adder: a result that changed
+    // sign was within the threshold.
     function signed [9:0] chroma_core;
-        input signed [9:0] value;
+        input signed [15:0] acc;
+        reg [10:0] sum;
         begin
-            if (value > 10'sd4) chroma_core = value - 10'sd4;
-            else if (value < -10'sd4) chroma_core = value + 10'sd4;
-            else chroma_core = 10'sd0;
+            sum = {acc[15:6], acc[5]} + {{7{~acc[15]}}, 3'b100, 1'b1};
+            chroma_core = sum[10] == acc[15] ? sum[10:1] : 10'd0;
         end
     endfunction
-    wire signed [9:0] u_filtered = u_acc[15:6] + {9'd0, u_acc[5]};
-    wire signed [9:0] v_filtered = v_acc[15:6] + {9'd0, v_acc[5]};
     wire clean_chroma = ans && !pal;
-    wire signed [9:0] show_u = !clean_chroma ? cug : colour_muted ? 10'sd0 : chroma_core(u_filtered);
-    wire signed [9:0] show_v = !clean_chroma ? cvg : colour_muted ? 10'sd0 : chroma_core(v_filtered);
+    wire signed [9:0] show_u = !clean_chroma ? cug : colour_muted ? 10'sd0 : chroma_core(u_acc);
+    wire signed [9:0] show_v = !clean_chroma ? cvg : colour_muted ? 10'sd0 : chroma_core(v_acc);
     wire [8:0]  nhi = nacc[21:13];            // the noise sum in units of 8192 (mean |dY| x 2.67)
     wire [1:0]  ntgt = nhi >= 9'd12 ? 2'd3 : nhi >= 9'd5 ? 2'd2 : nhi >= 9'd3 ? 2'd1 : 2'd0;
     wire        nwin = hc[11:6] == 6'd5 && hc[5:4] != 2'd3;   // hc 320..367

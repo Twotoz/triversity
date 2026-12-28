@@ -368,8 +368,16 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0, parameter KPA = 
         // which a band-limited carrier never makes. Heavy folding can miss the
         // corners, so both count. Noise or FM at the AGC level (sim, to_raw3):
         // under 20 corners and 55 jumps; noise on the board under 11 jumps.
-        reg [8:0] corner_n [0:2];
-        reg [9:0] jump_n [0:2];
+        // The upper marks are twice the lower ones, so each counter runs to the
+        // lower mark twice: lo at the first pass, hi at the second. That needs
+        // no magnitude comparators, and as only the last state matters the
+        // counters are LFSRs (XNOR, from 0), without carry chains: the LCD
+        // builds are at the placer's limit. *_LAST: the state after 163 / 261 steps.
+        localparam [7:0] CORNER_LAST = 8'hdd;
+        localparam [8:0] JUMP_LAST = 9'h1f9;
+        reg [7:0] corner_n [0:2];
+        reg [8:0] jump_n [0:2];
+        reg [2:0] corner_lo, corner_hi, jump_lo, jump_hi;
         integer fb;
         wire [2:0] corner = {
             vc && rail3(raw_c[5:3]) && rail3(raw_c[2:0]),
@@ -394,24 +402,35 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0, parameter KPA = 
                 activity <= 0;
                 stuck <= 0;
                 folded <= 0;
+                corner_lo <= 0; corner_hi <= 0; jump_lo <= 0; jump_hi <= 0;
                 for (fb = 0; fb < 3; fb = fb + 1) begin corner_n[fb] <= 0; jump_n[fb] <= 0; end
             end else if (run0) begin
                 if (&idx0) activity_round <= activity_round + 1'b1;
                 if ((&idx0) && (&activity_round)) begin
                     stuck <= ~(activity | changed);
                     activity <= 0;
-                    // per 8192 samples, on from 40 corners or 64 jumps per mille,
-                    // off under 20 and 32
-                    for (fb = 0; fb < 3; fb = fb + 1) begin
-                        if (corner_n[fb] >= 9'd328 || jump_n[fb] >= 10'd524) folded[fb] <= 1'b1;
-                        else if (corner_n[fb] < 9'd164 && jump_n[fb] < 10'd262) folded[fb] <= 1'b0;
-                        corner_n[fb] <= 0; jump_n[fb] <= 0;
-                    end
+                    // per 8192 samples, on from 328 corners or 524 jumps (40 and 64
+                    // per mille), off under 164 and 262 (20 and 32)
+                    folded <= corner_hi | jump_hi | (folded & (corner_lo | jump_lo));
+                    corner_lo <= 0; corner_hi <= 0; jump_lo <= 0; jump_hi <= 0;
+                    for (fb = 0; fb < 3; fb = fb + 1) begin corner_n[fb] <= 0; jump_n[fb] <= 0; end
                 end else begin
                     activity <= activity | changed;
                     for (fb = 0; fb < 3; fb = fb + 1) begin
-                        if (corner[fb] && !(&corner_n[fb])) corner_n[fb] <= corner_n[fb] + 1'b1;
-                        if (jump[fb] && !(&jump_n[fb])) jump_n[fb] <= jump_n[fb] + 1'b1;
+                        if (corner[fb]) begin
+                            corner_n[fb] <= {corner_n[fb][6:0], ~(corner_n[fb][7] ^ corner_n[fb][5] ^ corner_n[fb][4] ^ corner_n[fb][3])};
+                            if (corner_n[fb] == CORNER_LAST) begin
+                                corner_n[fb] <= 0; corner_lo[fb] <= 1'b1;
+                                if (corner_lo[fb]) corner_hi[fb] <= 1'b1;
+                            end
+                        end
+                        if (jump[fb]) begin
+                            jump_n[fb] <= {jump_n[fb][7:0], ~(jump_n[fb][8] ^ jump_n[fb][4])};
+                            if (jump_n[fb] == JUMP_LAST) begin
+                                jump_n[fb] <= 0; jump_lo[fb] <= 1'b1;
+                                if (jump_lo[fb]) jump_hi[fb] <= 1'b1;
+                            end
+                        end
                     end
                 end
             end
@@ -419,8 +438,8 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0, parameter KPA = 
         integer b;
         // m2 holds 64 times the mean IQ power. Above 256, one or both
         // components spend substantial time at the limits of the ADC.
-        wire clip_now = m2j >= 16'd16384 || (clipped[wj] && m2j >= 16'd14336);
-        wire [9:0] rq_q = m2j >= 16'd2048 && !clip_now && !stuck[wj] ? rq : 10'd511;
+        wire clip_now = (|m2j[15:14]) || (clipped[wj] && (&m2j[13:11]));   // >= 16384, or 14336 once clipped
+        wire [9:0] rq_q = (|m2j[15:11]) && !clip_now && !stuck[wj] ? rq : 10'd511;
         wire [9:0] other = !usable_c || (usable_b && rq_s[1] <= rq_s[2]) ? rq_s[1] : rq_s[2];
         wire       others = usable_b || usable_c;
         wire signed [9:0] rq_d = $signed(rq_q) - $signed(rq_s[wj]);
@@ -624,7 +643,8 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0, parameter KPA = 
     wire        run_phi = run_d[11];
     // Adaptive gain: sum |e| over 2048 samples; wide -> narrow at once above
     // KP_HI, narrow -> wide after KP_HOLD quiet blocks in a row below KP_LO.
-    localparam [22:0] KP_LO = 23'd214 << 11, KP_HI = 23'd150 << 11;
+    // KP_LO = 214 << 11, KP_HI = 150 << 11: written out on the mean's bits, no
+    // 23-bit comparators.
     localparam [3:0]  KP_HOLD = 4'd8;
 `ifdef TRI_LCD_IQ_DEBUG
     wire [1:0] kp_sel = trace_kp == 0 ? KPA[1:0] : trace_kp == 1 ? 2'd0 : trace_kp == 2 ? 2'd2 : 2'd1;
@@ -634,8 +654,14 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0, parameter KPA = 
     reg  [22:0] e_acc;
     reg  [10:0] e_cnt;
     reg  [3:0]  quiet;
-    wire [11:0] e_abs = e[11] ? -e : e;
-    wire [22:0] e_sum = e_acc + e_abs;
+    // e_acc + |e|: the negation's + 1 is the adder's carry in
+    wire [23:0] e_sum_c = {e_acc, 1'b1} + {11'd0, e ^ {12{e[11]}}, e[11]};
+    wire [22:0] e_sum = e_sum_c[23:1];
+    wire [11:0] e_mean = e_sum[22:11];
+    wire e_ge_214 = (|e_mean[11:8]) || ((&e_mean[7:6]) && (e_mean[5] || (e_mean[4] && (e_mean[3] || (&e_mean[2:1])))));
+    wire e_ge_150 = (|e_mean[11:8]) || (e_mean[7] && ((|e_mean[6:5]) || (e_mean[4] && (e_mean[3] || (&e_mean[2:1])))));
+    wire e_quiet = !e_ge_214;                                                  // e_sum < KP_LO
+    wire e_noisy = e_ge_150 && (e_mean != 12'd150 || (|e_sum[10:0]));          // e_sum > KP_HI
     always @(posedge clk) begin
         if (rst) begin
             th <= 12'd0; F <= 17'sd0; fo_r <= 12'sd0;
@@ -650,8 +676,8 @@ module mrc3_core #(parameter HAS_C = 1, parameter FAILOVER = 0, parameter KPA = 
                 if (kp_sel == 2'd0) wide <= 1'b0;
                 else if (kp_sel == 2'd2) wide <= 1'b1;
                 else if (wide) begin
-                    if (e_sum > KP_HI) begin wide <= 1'b0; quiet <= 0; end
-                end else if (e_sum < KP_LO) begin
+                    if (e_noisy) begin wide <= 1'b0; quiet <= 0; end
+                end else if (e_quiet) begin
                     if (quiet == KP_HOLD - 1) wide <= 1'b1;
                     else quiet <= quiet + 1'b1;
                 end else quiet <= 0;

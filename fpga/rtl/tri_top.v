@@ -104,9 +104,9 @@ module tri_top (
     // different routes, and on the board part of the samples mixed two IQ words.
     wire [5:0] cap_a, cap_b, cap_c; reg [5:0] ra;
     wire [2:0] cap_edge;
-    iq_cap u_capa (.clk(a_gclk), .d(word(a_d)), .q(cap_a), .sel(cap_edge[0]), .jumps0(), .jumps1());
-    iq_cap u_capb (.clk(b_gclk), .d(word(b_d)), .q(cap_b), .sel(cap_edge[1]), .jumps0(), .jumps1());
-    iq_cap u_capc (.clk(c_gclk), .d(word(c_d)), .q(cap_c), .sel(cap_edge[2]), .jumps0(), .jumps1());
+    iq_cap u_capa (.clk(a_gclk), .d(word(a_d)), .q(cap_a), .sel(cap_edge[0]));
+    iq_cap u_capb (.clk(b_gclk), .d(word(b_d)), .q(cap_b), .sel(cap_edge[1]));
+    iq_cap u_capc (.clk(c_gclk), .d(word(c_d)), .q(cap_c), .sel(cap_edge[2]));
     always @(posedge a_gclk) ra <= cap_a;
     // ---- resets ----
     wire rst;

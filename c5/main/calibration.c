@@ -416,6 +416,7 @@ static void calibration_task(void *arg)
     (void)arg;
     s_cal_task = xTaskGetCurrentTaskHandle();
     rf_set_post_gain_hook(dco_post_gain);
+    rf_set_direct_gain_hook(dco_direct_gain);
     printf("STARTUP task up\n");
     calibration_boot();
     int64_t periodic_us = 0;

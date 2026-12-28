@@ -18,6 +18,7 @@
 #include "phase8_gain_lut.h"
 #include "phy.h"
 #include "rf.h"
+#include "snapshot.h"
 
 direct_gain_t s_gain;
 volatile uint8_t s_current_gain = 62u;
@@ -401,6 +402,40 @@ void receiver_set_gain(uint8_t gain)
  * core wanted another gain: 947 refusals in a 4-minute walk (session 32)
  * and no way to tell who held the PHY. */
 static uint32_t s_refuse[6];   /* generation, busy, control, inactive, actuator lock, rf_set_gain */
+/* Duration of the gain writes by path (T: GAIN_WRITE): 0 vendor, 1 direct. */
+static uint32_t s_write_n[2], s_write_sum_us[2], s_write_max_us[2];
+static uint32_t gain_direct_count(void)
+{
+    uint32_t count[PHY_GAIN_DIRECT_RESULTS];
+    (void)phy_gain_direct_status(count);
+    return count[PHY_GAIN_DIRECT_OK];
+}
+
+bool receiver_gain_write_capture(uint8_t *raw, gain_write_capture_t *out)
+{
+    const uint8_t from = s_current_gain;
+    if (rf_native_agc() || !receiver_active() || from < 33u || esp_timer_get_time() - s_last_gain_write_us < 500) return false;
+    /* The lease keeps every other gain writer out until the row is back. */
+    const uint32_t phy = phy_generation();
+    if (!phy_try_actuator_wait(phy, 1)) return false;
+    if (from != s_current_gain) { phy_end_actuator(); return false; }
+    const uint32_t direct = gain_direct_count();
+    const int64_t t0 = esp_timer_get_time();
+    bool ok = rf_set_gain((uint8_t)(from - 3u), phy);
+    const int64_t t1 = esp_timer_get_time();
+    const bool was_direct = gain_direct_count() != direct;
+    int64_t end = 0;
+    ok = ok && copy_snapshot_at_boundary(raw, &end);
+    const bool back = rf_set_gain(from, phy);
+    s_last_gain_write_us = esp_timer_get_time();   /* a window the observer took meanwhile is stale */
+    ++s_gain_epoch;
+    phy_end_actuator();
+    if (!back) printf("GAIN_WRITE bench: G%u not restored\n", from);
+    *out = (gain_write_capture_t){.from = from, .to = (uint8_t)(from - 3u), .direct = was_direct,
+        .write_at = (int)C5V4_LEVEL_SAMPLE_BYTES - (int)(end - t0) * (int)(IQ_RATE_HZ / 1000000u), .write_us = (int)(t1 - t0)};
+    return ok && back && out->write_at >= 0;
+}
+
 static void apply_target(uint8_t target, uint32_t control, uint32_t phy)
 {
     /* Every refused write puts the core back on the real gain: left ahead of
@@ -436,7 +471,17 @@ static void apply_target(uint8_t target, uint32_t control, uint32_t phy)
         return;
     }
     /* A busy or changed PHY must not leave software ahead of hardware. */
-    if (!rf_set_gain(target, phy)) {
+    const uint32_t direct = gain_direct_count();
+    const int64_t write_t0 = esp_timer_get_time();
+    const bool written = rf_set_gain(target, phy);
+    const uint32_t write_us = (uint32_t)(esp_timer_get_time() - write_t0);
+    if (written) {
+        const unsigned path = gain_direct_count() != direct;
+        ++s_write_n[path];
+        s_write_sum_us[path] += write_us;
+        if (write_us > s_write_max_us[path]) s_write_max_us[path] = write_us;
+    }
+    if (!written) {
         ++s_refuse[5];
         dg_sync_applied(&s_gain, s_current_gain, (uint64_t)esp_timer_get_time());
         phy_end_actuator();
@@ -1210,6 +1255,19 @@ void receiver_print(void)
         rf_gain_table_hw(&checked, &match, &first_bad);
         printf("GAIN_TABLE_HW checked=%u match=%u first_bad=%d (reconstructed RF/BB/fine tuples against the PHY's AGC "
                "memory at boot; checked=0: not checked)\n", checked, match, first_bad);
+    }
+    {
+        uint32_t d[PHY_GAIN_DIRECT_RESULTS];
+        const unsigned rows = phy_gain_direct_status(d);
+        printf("GAIN_WRITE mode=%s vendor=%lu/%luus/max%lu direct=%lu/%luus/max%lu rows=%u not_held=%lu unknown_row=%lu "
+               "other_stage=%lu live_differs=%lu readback=%lu disabled=%lu (count/mean/max per path, then why DIRECT left "
+               "a write to the vendor path)\n", experimental_get(EXP_GAIN_WRITE) ? "DIRECT" : "VENDOR",
+               (unsigned long)s_write_n[0], (unsigned long)(s_write_n[0] ? s_write_sum_us[0] / s_write_n[0] : 0),
+               (unsigned long)s_write_max_us[0], (unsigned long)s_write_n[1],
+               (unsigned long)(s_write_n[1] ? s_write_sum_us[1] / s_write_n[1] : 0), (unsigned long)s_write_max_us[1], rows,
+               (unsigned long)d[PHY_GAIN_DIRECT_NOT_HELD], (unsigned long)d[PHY_GAIN_DIRECT_UNKNOWN_ROW],
+               (unsigned long)d[PHY_GAIN_DIRECT_OTHER_STAGE], (unsigned long)d[PHY_GAIN_DIRECT_LIVE_DIFFERS],
+               (unsigned long)d[PHY_GAIN_DIRECT_READBACK], (unsigned long)d[PHY_GAIN_DIRECT_DISABLED]);
     }
     printf("GAIN_REFUSED generation=%lu busy=%lu control=%lu inactive=%lu actuator_lock=%lu rf_set_gain=%lu (writes the core wanted but the PHY did not take, by reason)\n",
            (unsigned long)s_refuse[0], (unsigned long)s_refuse[1], (unsigned long)s_refuse[2], (unsigned long)s_refuse[3],

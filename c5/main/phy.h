@@ -98,6 +98,19 @@ esp_err_t phy_dco_search_flat_from(bool (*measure)(int dc[2]), const int start[2
 esp_err_t phy_dco_hold(int code_i, int code_q);
 bool phy_dco_release(void);
 bool phy_dco_held(void);
+/* Gain write inside one RF stage without leaving the DC hold (phy.c "direct
+ * gain write"). from/to: gain rows with their packed tuples (arc_phy.h);
+ * code: the DC pair of the new row. False: not done, or read back wrong; the
+ * caller takes the vendor path, which rewrites every word. Three wrong
+ * readbacks in a row switch it off until a reboot. */
+typedef enum {
+    PHY_GAIN_DIRECT_OK, PHY_GAIN_DIRECT_NOT_HELD, PHY_GAIN_DIRECT_UNKNOWN_ROW, PHY_GAIN_DIRECT_OTHER_STAGE,
+    PHY_GAIN_DIRECT_LIVE_DIFFERS, PHY_GAIN_DIRECT_READBACK, PHY_GAIN_DIRECT_DISABLED, PHY_GAIN_DIRECT_RESULTS
+} phy_gain_direct_result_t;
+bool phy_gain_direct(uint8_t from, uint32_t from_packed, uint8_t to, uint32_t to_packed, const int code[2]);
+void phy_gain_words_reset(void);   /* the vendor gain table was captured again */
+/* Attempts by result; returns the number of rows whose words are known. */
+unsigned phy_gain_direct_status(uint32_t count[PHY_GAIN_DIRECT_RESULTS]);
 /* PBUS DC words, read back: bank 1 (written by the vendor PHY) and bank 2
  * (the pair the hold forces), I then Q. false without the pinned PHY. */
 bool phy_dco_banks(int bank1[2], int bank2[2]);

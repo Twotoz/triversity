@@ -423,12 +423,14 @@ module align_fm_signature (
     reg signed [9:0] smooth = 0;
     reg signed [15:0] mean = 0;
     reg [5:0] header_run = 0;
-    reg [9:0] marker_left = 0;
+    // 600 clocks after a header, an LFSR (XNOR, from 0): MARKER_END is its state after 600 steps
+    localparam [9:0] MARKER_END = 10'h2d4;
+    reg [9:0] marker_left = MARKER_END;
     wire header_word = {raw[7:5], raw[3:1]} == 6'h38;
     wire header_held = header_run == 6'd48;
     wire signed [15:0] centred = $signed({{6{smooth[9]}}, smooth}) - (mean >>> 5);
     assign shape = centred[10:3];
-    assign marker = header_held || marker_left != 0;
+    assign marker = header_held || marker_left != MARKER_END;
     always @(posedge clk) begin
         ph0 <= angle({raw[7:5], raw[3:1]}); ph1 <= ph0; ph2 <= ph1;
         d0 <= ph0 - ph2; d1 <= d0; d2 <= d1; d3 <= d2;
@@ -441,8 +443,8 @@ module align_fm_signature (
         // Only the in-band marker header, not a steady video porch.
         if (!header_word) header_run <= 0;
         else if (!header_held) header_run <= header_run + 1'b1;
-        if (header_held) marker_left <= 10'd600;
-        else if (marker_left != 0) marker_left <= marker_left - 1'b1;
+        if (header_held) marker_left <= 10'd0;
+        else if (marker_left != MARKER_END) marker_left <= {marker_left[8:0], ~(marker_left[9] ^ marker_left[6])};
     end
 endmodule
 

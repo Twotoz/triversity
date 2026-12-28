@@ -518,6 +518,9 @@ module lcd_out (
             mul171s9 = quotient + {9'd0, s[9] && digit[1:0] == 2'd2};
         end
     endfunction
+`ifdef TRI_LCD_IQ_DEBUG
+    reg [15:0] plain_rgb;
+`endif
     always @(posedge clk) begin
         hq <= hcalc;
 `ifdef TRI_HDMI90
@@ -559,6 +562,15 @@ module lcd_out (
 `else
         v3 <= boot ? lg2 : hv2 ? lb_data : 16'd0;
 `endif
+`ifdef TRI_LCD_IQ_DEBUG
+        plain_rgb <= v3;
+        lcd_r <= de_d[3] ? plain_rgb[15:11] : 5'd0;
+        lcd_g <= de_d[3] ? plain_rgb[10:5] : 6'd0;
+        lcd_b <= de_d[3] ? plain_rgb[4:0] : 5'd0;
+        px_r <= de_d[3] ? {plain_rgb[15:11], plain_rgb[15:13]} : 8'd0;
+        px_g <= de_d[3] ? {plain_rgb[10:5], plain_rgb[10:9]} : 8'd0;
+        px_b <= de_d[3] ? {plain_rgb[4:0], plain_rgb[4:2]} : 8'd0;
+`else
 `ifdef TRI_SEGFONT
         glyph <= seg_row(osd_cell[6:0], ry2);
 `else
@@ -590,6 +602,7 @@ module lcd_out (
             if (!de_d[3]) begin lcd_r <= 5'd0; lcd_g <= 6'd0; lcd_b <= 5'd0; px_r <= 8'd0; px_g <= 8'd0; px_b <= 8'd0; end
             else begin lcd_r <= r8[7:3]; lcd_g <= g8[7:2]; lcd_b <= b8[7:3]; px_r <= r8[7:0]; px_g <= g8[7:0]; px_b <= b8[7:0]; end
         end
+`endif
     end
     assign lcd_de = de_d[4];
     assign lcd_hs = ~hs_d[4];

@@ -34,7 +34,7 @@ module vid_sync (
     input  wire [5:0]  code,          // 40 MS/s (20 MS/s unique) demodulator codes
     input  wire        keep_lock,     // menu Signal: hold the picture through sync dropouts (~0.5 s)
     input  wire        adapt,         // menu Signal: steadier line phase once locked (e/8 instead of e/4)
-    input  wire        ans,           // menu Signal: adaptive noise suppression on the luma
+    input  wire        ans,           // menu Signal: luma and NTSC chroma noise suppression
     output wire [1:0]  ans_lev,       // logger: the noise level 0..3 (the filter's strength when on)
     output reg         wr_en,
     output reg  [10:0] wr_addr,       // {bank, px[9:0]}
@@ -61,6 +61,10 @@ module vid_sync (
     output reg         d_parity       // the field's parity (vertical sync mid-line)
 `ifdef TRI_IQTRACE
     , output wire [31:0] field_trace
+`endif
+`ifdef TRI_LCD_IQ_DEBUG
+    , output wire        trace_line_tick
+    , output wire [31:0] trace_burst, trace_colour, trace_position
 `endif
 );
     // ---- luma -------------------------------------------------------------
@@ -322,7 +326,15 @@ module vid_sync (
     wire vhold = field_lines >= 10'd200 && (vline < 10'd6 || vline + 10'd4 > field_lines);
     chroma u_chroma (.clk(clk), .rst(rst), .code(code), .hc(hc), .pal(pal),
                      .line_sync(seen && lock >= 4'd8), .vhold(vhold), .y8u(cy8u), .ug(cug), .vg(cvg),
-                     .colour_muted(colour_muted));
+                     .colour_muted(colour_muted)
+`ifdef TRI_LCD_IQ_DEBUG
+                     , .trace_burst(trace_burst), .trace_colour(trace_colour)
+`endif
+                     );
+`ifdef TRI_LCD_IQ_DEBUG
+    assign trace_line_tick = hc == 12'd401;
+    assign trace_position = {lock, locked, pal, fields_real, vhold, ans_lev, vline, hc};
+`endif
     // ---- adaptive noise suppression (menu Signal: Noise filter) ----
     // noise: the sum of |Y - Y four clocks before| over hc 320..367 (the flat
     // back porch) of 64 lines; level 0..3 from it (one step per 64 lines);
@@ -348,8 +360,37 @@ module vid_sync (
     wire signed [13:0] ydel = $signed({1'b0, cy8u, 3'd0}) - $signed({1'b0, yacc});
     wire signed [13:0] ystep = ydel >>> ylevel;
     wire [9:0]  ny = ans ? yacc[12:3] : cy8u;
-    wire signed [9:0] show_u = cug;
-    wire signed [9:0] show_v = cvg;
+    // Narrow the NTSC output chroma after Y/C separation, for both pixel grids.
+    // The 40 MHz one-pole filter adds 0.375 us of low-frequency chroma delay.
+    // Six fraction bits keep the rounding error below one U/V unit.
+    reg signed [15:0] u_acc, v_acc;
+    wire signed [16:0] u_delta = $signed({cug[9], cug, 6'b0}) - $signed({u_acc[15], u_acc});
+    wire signed [16:0] v_delta = $signed({cvg[9], cvg, 6'b0}) - $signed({v_acc[15], v_acc});
+    wire signed [15:0] u_step = u_delta >>> 4, v_step = v_delta >>> 4;
+    always @(posedge clk) begin
+        if (rst || colour_muted) begin
+            u_acc <= 16'sd0;
+            v_acc <= 16'sd0;
+        end else begin
+            u_acc <= u_acc + u_step;
+            v_acc <= v_acc + v_step;
+        end
+    end
+    // Soft coring removes small fluctuations around neutral without a
+    // discontinuity as a real colour crosses the threshold.
+    function signed [9:0] chroma_core;
+        input signed [9:0] value;
+        begin
+            if (value > 10'sd4) chroma_core = value - 10'sd4;
+            else if (value < -10'sd4) chroma_core = value + 10'sd4;
+            else chroma_core = 10'sd0;
+        end
+    endfunction
+    wire signed [9:0] u_filtered = u_acc[15:6] + {9'd0, u_acc[5]};
+    wire signed [9:0] v_filtered = v_acc[15:6] + {9'd0, v_acc[5]};
+    wire clean_chroma = ans && !pal;
+    wire signed [9:0] show_u = !clean_chroma ? cug : colour_muted ? 10'sd0 : chroma_core(u_filtered);
+    wire signed [9:0] show_v = !clean_chroma ? cvg : colour_muted ? 10'sd0 : chroma_core(v_filtered);
     wire [8:0]  nhi = nacc[21:13];            // the noise sum in units of 8192 (mean |dY| x 2.67)
     wire [1:0]  ntgt = nhi >= 9'd12 ? 2'd3 : nhi >= 9'd5 ? 2'd2 : nhi >= 9'd3 ? 2'd1 : 2'd0;
     wire        nwin = hc[11:6] == 6'd5 && hc[5:4] != 2'd3;   // hc 320..367
@@ -397,14 +438,13 @@ module vid_sync (
     // NTSC with the Noise filter: recursive (the line above is the filtered one);
     // at a colour step larger than 32 + 8 ntv the line is stored as it came, so
     // the next line averages with it as without the filter.
-    wire        crec = ans && !pal;
     wire signed [10:0] dux = $signed({p_u[9], p_u}) - $signed({uq[9], uq});
     wire signed [10:0] dvx = $signed({p_v[9], p_v}) - $signed({vq[9], vq});
     wire [10:0] cdist = (dux[10] ? -dux : dux) + (dvx[10] ? -dvx : dvx);
     wire        cedge = cdist >= 11'd32 + {ntv, 3'd0};
     wire signed [10:0] uavg = usum >>> 1;
     wire signed [10:0] vavg = vsum >>> 1;
-    wire [9:0]  st_u = crec && !cedge ? uavg[9:0] : p_u, st_v = crec && !cedge ? vavg[9:0] : p_v;
+    wire [9:0]  st_u = clean_chroma && !cedge ? uavg[9:0] : p_u, st_v = clean_chroma && !cedge ? vavg[9:0] : p_v;
     // Do not let the previous line bleed back into a muted line.
     wire signed [10:0] uo = colour_muted ? 11'sd0 : uavg;
     wire signed [10:0] vo = colour_muted ? 11'sd0 : vavg;
@@ -592,7 +632,7 @@ module vid_sync (
         if (d_act && hc >= HSTART && d_px < 10'd720) begin
             if (d_dda + 12'd720 >= ACT) begin
                 d_dda <= d_dda + 12'd720 - ACT;
-                q_tick <= 1'b1; q_x <= d_px; q_ln <= d_ln; q_y <= ny; q_u <= cug; q_v <= cvg;
+                q_tick <= 1'b1; q_x <= d_px; q_ln <= d_ln; q_y <= ny; q_u <= show_u; q_v <= show_v;
                 d_px <= d_px + 10'd1;
             end else d_dda <= d_dda + 12'd720;
         end

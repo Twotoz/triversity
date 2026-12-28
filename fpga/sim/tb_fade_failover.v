@@ -25,7 +25,7 @@ module tb_fade_failover;
         .en_b(en_b), .en_c(en_c), .avail_b(alive_b), .avail_c(alive_c),
         .va(valid[0]), .vb(valid[1]), .vc(valid[2]),
         .code(code), .ref_lost(ref_lost), .ref_weak(ref_weak), .wts());
-    initial begin
+    initial if (!$test$plusargs("marker_backup")) begin
         if (!$value$plusargs("n=%d", n)) $fatal(1, "missing sample count");
         $readmemh("fade.hex", stimulus, 0, n - 1);
         repeat (4) @(negedge clk);
@@ -37,4 +37,55 @@ module tb_fade_failover;
         end
         $finish;
     end
+
+    generate if (FAILOVER) begin : marker_backup
+        task check_source;
+            input [1:0] expected;
+            input [255:0] scenario;
+            begin
+                @(negedge clk);
+                if (dut.source4 !== expected || dut.valid4 !== 1'b1)
+                    $fatal(1, "%0s: expected valid source %0d, got %0d (valid=%b)",
+                           scenario, expected, dut.source4, dut.valid4);
+            end
+        endtask
+
+        initial if ($test$plusargs("marker_backup")) begin
+            repeat (4) @(negedge clk);
+            rst = 0;
+            // Hold the quality and alignment decisions at the marker boundary.
+            force dut.v3 = 3'b110;
+            force dut.good = 3'b111;
+            force dut.a_worse = 1'b0;
+            force alive_b = 1'b1;
+            force alive_c = 1'b1;
+
+            force en_b = 1'b1;
+            force en_c = 1'b0;
+            force dut.mix.w_b = 8'd64;
+            force dut.mix.w_c = 8'd0;
+            force dut.iq_usable = 3'b101;
+            check_source(2'd2, "rejected B, unaligned C");
+
+            force dut.iq_usable = 3'b111;
+            check_source(2'd0, "aligned B carries the mix");
+
+            force dut.mix.w_b = 8'd0;
+            force dut.good = 3'b101;
+            check_source(2'd2, "aligned B has zero weight");
+
+            force en_b = 1'b0;
+            force en_c = 1'b1;
+            force dut.mix.w_c = 8'd64;
+            force dut.good = 3'b111;
+            force dut.iq_usable = 3'b011;
+            check_source(2'd1, "rejected C, unaligned B");
+
+            force dut.v3 = 3'b111;
+            @(negedge clk);
+            check_source(2'd0, "A resumes after the marker");
+            $display("PASS: marker backup selection");
+            $finish;
+        end
+    end endgenerate
 endmodule

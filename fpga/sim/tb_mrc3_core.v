@@ -4,6 +4,7 @@
 // run_tb3.py compares it with fpga/model/mrc3_model.py.
 `timescale 1ns/1ps
 module tb_mrc3_core;
+    parameter KPA = 1;   // the PLL gain mode under test (mrc3_core KPA)
     reg clk = 0, rst = 1;
     reg [5:0] mem_a [0:2000000];
     reg [5:0] mem_b [0:2000000];
@@ -14,7 +15,7 @@ module tb_mrc3_core;
     reg en_b, en_c;
     wire [5:0] code;
     integer n, k, f;
-    mrc3_core dut ( .clk(clk), .rst(rst), .raw_a(raw_a), .raw_b(raw_b), .raw_c(raw_c),
+    mrc3_core #(.KPA(KPA)) dut ( .clk(clk), .rst(rst), .raw_a(raw_a), .raw_b(raw_b), .raw_c(raw_c),
                    .en_b(en_b), .en_c(en_c),
                    .va(vv[0]), .vb(vv[1]), .vc(vv[2]), .code(code), .wts());
     always #12.5 clk = ~clk;

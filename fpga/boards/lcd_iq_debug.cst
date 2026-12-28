@@ -1,0 +1,3 @@
+// Tang Nano 20K onboard USB UART, PC to FPGA. The regular CST defines TX.
+IO_LOC "log_rx" 70;
+IO_PORT "log_rx" IO_TYPE=LVCMOS33 PULL_MODE=UP;

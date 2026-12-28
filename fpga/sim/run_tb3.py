@@ -51,12 +51,12 @@ def markers(raws, seed, n, count=6):
     return raws, valid
 
 
-def run(raws, en, work, valid):
+def run(raws, en, work, valid, tb='tb'):
     for name, r in zip('abc', raws):
         (work / f'raw_{name}.hex').write_text('\n'.join(f'{int(v):02x}' for v in r) + '\n')
     (work / 'valid.hex').write_text('\n'.join(f'{int(valid[0, k] | valid[1, k] << 1 | valid[2, k] << 2):x}'
                                               for k in range(valid.shape[1])) + '\n')
-    subprocess.run(['vvp', '-n', str(work / 'tb'), f'+n={len(raws[0])}', f'+en_b={en[1]}', f'+en_c={en[2]}'],
+    subprocess.run(['vvp', '-n', str(work / tb), f'+n={len(raws[0])}', f'+en_b={en[1]}', f'+en_c={en[2]}'],
                    cwd=work, check=True, stdout=subprocess.DEVNULL)
     return np.array([int(x, 16) if 'x' not in x and 'z' not in x else -1
                      for x in (work / 'code.hex').read_text().split()], np.int64)
@@ -65,16 +65,21 @@ def run(raws, en, work, valid):
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        subprocess.run(['iverilog', '-g2012', *rtl_.inc(), '-o', str(work / 'tb'),
-                        str(HERE / 'tb_mrc3_core.v'), *rtl_.src('mrc3_core.v', 'cordic_angle.v', 'cordic_iter.v', 'mul_dsp.v')], check=True)
+        for kpa in (1, 2):   # the build default (adaptive) and kp 1/2 always
+            subprocess.run(['iverilog', '-g2012', f'-Ptb_mrc3_core.KPA={kpa}', *rtl_.inc(), '-o', str(work / f'tb{kpa}'),
+                            str(HERE / 'tb_mrc3_core.v'), *rtl_.src('mrc3_core.v', 'cordic_angle.v', 'cordic_iter.v', 'mul_dsp.v')], check=True)
         ok = True
         cases = [(5, 3, 300, (1, 1, 1)), (6, 12, 0, (1, 1, 1)), (7, -2, 0, (1, 1, 1)),
                  (8, 6, 300, (1, 1, 0)), (9, 6, 300, (1, 0, 1)), (10, 4, 0, (1, 0, 0)), (11, None, 0, (1, 1, 1))]
         cases.append((12, 'deadC', 0, (1, 1, 1)))   # C5 C without signal
         cases += [(13, -2, 0, (1, 1, 1)), (14, 3, 300, (1, 0, 0))]   # weak signals
         cases.append((15, 18, 0, (1, 1, 1)))  # independent carrier offsets
-        for seed, cn, fd, en in cases:
-            n = 6000
+        cases = [c + (1, 6000) for c in cases]
+        # adaptive loop gain (blocks of 2048): strong signal goes to kp 1/2, a
+        # fading one switches back and forth; and kp 1/2 forced
+        cases += [(16, 27, 0, (1, 1, 1), 1, 40000), (17, 10, 300, (1, 0, 0), 1, 60000),
+                  (18, 14, 300, (1, 1, 1), 1, 60000), (19, 12, 0, (1, 1, 1), 2, 8000)]
+        for seed, cn, fd, en, kpa, n in cases:
             if cn == 'deadC':   # C5 C without signal: random words on C only
                 raws = stimulus(seed, 6, fd, n)
                 raws[2] = np.random.default_rng(seed).integers(0, 64, n)
@@ -84,9 +89,11 @@ def main():
                 offsets = (0, 180_000, -265_000) if seed == 15 else (0, 0, 0)
                 raws = stimulus(seed, cn, fd, n, offsets)
             raws, valid = markers(raws, seed, n, 0 if seed == 6 else 6)
-            hw = run(raws, en, work, valid)
+            hw = run(raws, en, work, valid, f'tb{kpa}')
             # the Rescue PLL is the only demodulator (mrc3_core.v): the model's rescue 2
-            ref = mrc3_model.run(raws, tuple(bool(e) for e in en), disc=True, valid=valid, rescue=2)
+            ref = mrc3_model.run(raws, tuple(bool(e) for e in en), disc=True, valid=valid, rescue=2, kpa=kpa)
+            narrow = mrc3_model.run(raws, tuple(bool(e) for e in en), disc=True, valid=valid, rescue=2, kpa=0)
+            wide_used = bool(np.any(ref != narrow))
             ref = ref.astype(np.int64)
             best = None
             for lat in range(5, 100):
@@ -94,7 +101,7 @@ def main():
                 if best is None or m < best[1]:
                     best = (lat, m)
             lat, mism = best
-            print(f'seed={seed} cn={cn} fd={fd} en={en}: latency {lat}, mismatches {mism} of {len(ref) - WARMUP}')
+            print(f'seed={seed} cn={cn} fd={fd} en={en} kpa={kpa}: latency {lat}, mismatches {mism} of {len(ref) - WARMUP}, kp 1/2 used {wide_used}')
             ok &= mism == 0
     print('PASS' if ok else 'FAIL')
     sys.exit(0 if ok else 1)

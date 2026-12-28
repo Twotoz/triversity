@@ -55,9 +55,21 @@ fi
 [ "${DEBUG:-0}" = 1 ] && [ "${HDMI90:-0}" != 1 ] && DEF="$DEF -DTRI_DEBUG"
 # IQTRACE=1: simultaneous combiner inputs over the USB UART at 1 Mbaud.
 [ "${IQTRACE:-0}" = 1 ] && DEF="$DEF -DTRI_IQTRACE"
+# Headless buffered LCD with bidirectional USB IQ capture and diagnostic controls.
+if [ "${LCD_IQ_DEBUG:-0}" = 1 ]; then
+  for opt in HDMI HDMI90 HDMIBUF HQDVR TRIDVR LITE NOC DEBUG IQTRACE; do
+    [ "${!opt:-0}" != 1 ] || { echo "LCD_IQ_DEBUG=1 conflicts with $opt=1" >&2; exit 2; }
+  done
+  DEF="-DTRI_LCDBUF -DTRI_LCD_IQ_DEBUG -DTRI_IQTRACE"
+  SYNTH_OPTS="${SYNTH_OPTS:--nowidelut}"
+fi
 # the start-up screen shows the build's git commit
 VER="$(git -C "$HERE" rev-parse --short=7 HEAD 2>/dev/null || echo 0000000)"; DEF="$DEF -DTRI_VERSION=28'h$VER"
 CST="$HERE/boards/tang_nano_20k.cst"; [ "${HDMI:-0}" = 1 ] && CST="$HERE/boards/tang_nano_20k_hdmi.cst"
+if [ "${LCD_IQ_DEBUG:-0}" = 1 ]; then
+  CST="$B/lcd_iq_debug.cst"
+  cat "$HERE/boards/tang_nano_20k.cst" "$HERE/boards/lcd_iq_debug.cst" > "$CST"
+fi
 # At ~85 % LUT not every placement routes (tools/fit.py): try placements (seed:placer density) in turn
 # until one does. PNR_OPTS set: only that one.
 TRIES="${TRIES:-default 3:0.8 1:0.8 1:0.7 5:0.8 6:0.8 7:0.8 8:0.8 2:0.7 3:0.7}"
@@ -67,6 +79,7 @@ TRIES="${TRIES:-default 3:0.8 1:0.8 1:0.7 5:0.8 6:0.8 7:0.8 8:0.8 2:0.7 3:0.7}"
 # the OSD's receiver bar shows each C5's share of the mix (menu.v; the DVR menus ignore it)
 DEF="$DEF -DTRI_MIXBARS"
 OUT="triversity"; [ "${HQDVR:-0}" = 1 ] && OUT="triversity_hqdvr"; [ "${TRIDVR:-0}" = 1 ] && OUT="triversity_dvr"; [ "${HDMI:-0}" = 1 ] && OUT="${OUT}_hdmi"; [ "${HDMI90:-0}" = 1 ] && OUT="triversity_hdmi90"; [ "${HDMIBUF:-0}" = 1 ] && OUT="triversity_hdmibuf"
+[ "${LCD_IQ_DEBUG:-0}" = 1 ] && OUT="triversity_lcd_iq_debug"
 "$YOSYS" -q -l "$B/yosys.log" -p "read_verilog $DEF $INC $SRC; synth_gowin -family gw2a ${SYNTH_OPTS--nodsp} -top tri_top -json $B/triversity.json"
 ok=0
 run_pnr=("$NEXTPNR")

@@ -186,22 +186,50 @@ def disc50(phis, out):
 # switched on for all pairs when at least RS_T of those 64 held a click, else
 # off. Pair j's output uses the switch as it stands after pair j + RS_W.
 RS_W, RS_K, RS_SSH, RS_T = 1024, 2, 12, 48
+# Adaptive loop gain (model/kp_adaptive.py, grain_budget.py): kp 1/4 (ki 1/128)
+# or kp 1/2 (ki 1/32), chosen per 2^KP_SH samples from the loop's own mean
+# |e|: wide -> narrow at once when a block's sum |e| > KP_HI << KP_SH, narrow
+# -> wide after KP_HOLD blocks in a row with sum |e| < KP_LO << KP_SH. The
+# integrator keeps one unit (fo = F >> 7 + kp e; F += e, or 4 e when wide).
+# kpa 0: kp 1/4 always (the old loop), 1: adaptive, 2: kp 1/2 always.
+KP_SH, KP_LO, KP_HI, KP_HOLD = 11, 214, 150, 8
 
 
 @njit(cache=True)
-def rescue50(phis, out, mode, w, kon, ssh, tst, act):
+def rescue50(phis, out, mode, w, kon, ssh, tst, act, kpa=0):
     n = len(phis)
     s = ((phis[0] + 32768) >> 6) & 1023
     th = 0; F = 0; fop = 0
+    wide = kpa == 2; acc = 0; good = 0
     pll = np.zeros(n, np.int64)
     for k in range(n):
         e = (((phis[k] >> 4) - th + 2048) & 0xFFF) - 2048
-        fo = (F >> 7) + (e >> 2)
-        F += e
+        if wide:
+            fo = (F >> 7) + (e >> 1)
+            F += e << 2
+        else:
+            fo = (F >> 7) + (e >> 2)
+            F += e
         if F < -(1 << 16): F = -(1 << 16)
         if F > (1 << 16) - 1: F = (1 << 16) - 1
         th = (th + fo) & 0xFFF
-        d = (fo + fop) >> 2                       # -512 .. 511
+        d = (fo + fop) >> 2                       # -512 .. 511 (clamped: kp 1/2 reaches further)
+        if d < -512: d = -512
+        if d > 511: d = 511
+        acc += abs(e)
+        if (k & ((1 << KP_SH) - 1)) == (1 << KP_SH) - 1:
+            if kpa == 1:
+                if wide:
+                    if acc > (KP_HI << KP_SH):
+                        wide = False
+                        good = 0
+                elif acc < (KP_LO << KP_SH):
+                    good += 1
+                    if good >= KP_HOLD:
+                        wide = True
+                else:
+                    good = 0
+            acc = 0
         step = d if (d >= DISC_WL and d <= DISC_WH) else (d * 179) >> 8
         c = (105 * step + 32896) // 1280
         pll[k] = 0 if c < 0 else (63 if c > 63 else c)
@@ -238,7 +266,7 @@ def rescue50(phis, out, mode, w, kon, ssh, tst, act):
 
 
 def run(raws, enable=(True, True, True), return_phi=False, disc=False, valid=None,
-        rescue=0, rw=RS_W, rk=RS_K, rss=RS_SSH, rt=RS_T, return_act=False):
+        rescue=0, rw=RS_W, rk=RS_K, rss=RS_SSH, rt=RS_T, return_act=False, kpa=0):
     """raws: list of 1..3 arrays of 6-bit samples {I2..I0, Q2..Q0}, C5 A first.
     return_phi: also return the combined angle per sample (2^-16 turn).
     rescue (with disc): 0 off, 1 auto, 2 on; return_act: also the per-sample rescue flag."""
@@ -255,7 +283,7 @@ def run(raws, enable=(True, True, True), return_phi=False, disc=False, valid=Non
         disc50(phis, out)
         act = np.zeros(raw.shape[1], np.int64)
         if rescue:
-            rescue50(phis, out, rescue, rw, rk, rss, rt, act)
+            rescue50(phis, out, rescue, rw, rk, rss, rt, act, kpa)
         if return_act:
             return (out.astype(np.uint8), phis, act) if return_phi else (out.astype(np.uint8), act)
     return (out.astype(np.uint8), phis) if return_phi else out.astype(np.uint8)

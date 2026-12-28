@@ -51,6 +51,9 @@ module fbuf #(
     output wire [1:0]  O_sdram_ba,
     output wire [3:0]  O_sdram_dqm,
     inout  wire [31:0] IO_sdram_dq
+`ifdef TRI_LCD_IQ_DEBUG
+    , output wire [31:0] trace_buffer
+`endif
 );
     // bursts a line: (WPL + 15) / 16, the last one LASTLEN words (360: 22 x 16 + 8; 400: 25 x 16)
     localparam [4:0] LASTB = (WPL + 15) / 16 - 1;
@@ -129,6 +132,22 @@ module fbuf #(
     wire [1:0] nrs = race ? wslot : latest;          // the slot a frame starting now shows
     reg  [9:0] lcnt, pfl;                            // source lines since the field started, the last field's
     reg  [9:0] age;                                  // lines from the start of the shown field to the frame start
+`ifdef TRI_LCD_IQ_DEBUG
+    wire have_good_row = 1'b0;   // not tracked by this buffer
+    reg [1:0] last_write;  // 0 none, 1 good, 2 repeated, 3 corrupt raw
+    reg replaced_pending;
+    wire repeat_line = line_skip && have_good_row && !wp[!line_info[0]];
+    always @(posedge clk) begin
+        if (rst) begin last_write <= 0; replaced_pending <= 0; end
+        else if (lt_p != line_tog) begin
+            last_write <= !line_info[8] || wrow >= 9'd288 ? 2'd0 :
+                          repeat_line ? 2'd2 : line_skip ? 2'd3 : 2'd1;
+            replaced_pending <= line_info[8] && wrow < 9'd288 && !repeat_line && wp[line_info[0]];
+        end
+    end
+    assign trace_buffer = {rslot, wslot, rvalid, lat_ok, replaced_pending, have_good_row,
+                           wp, last_write, wrow, rq_line, race, rp};
+`endif
     always @(posedge clk) begin
         rl_we <= 1'b0;
         frs <= {frs[1:0], frame_tog_p}; fes <= {fes[1:0], fetch_tog_p};

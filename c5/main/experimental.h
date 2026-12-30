@@ -11,7 +11,7 @@ enum {
     EXP_AUTO_PROFILE, EXP_FAST_GAIN, EXP_FOLD_RADIUS, EXP_FOLD_MEMORY,
     EXP_LEVEL_TARGET, EXP_LEVEL_RELEASE, EXP_GAIN_RATE, EXP_GAIN_CAP,
     EXP_LOG_CADENCE, EXP_LNA_BIAS, EXP_CURRENT, EXP_LOOP_CAP, EXP_SPUR0, EXP_IQ_LANE, EXP_CLOCK_D10,
-    EXP_OUTPUT_AUTO, EXP_STRONG_LANE, EXP_LEVEL_TOP, EXP_LOW_DC, EXP_ITEMS
+    EXP_OUTPUT_AUTO, EXP_STRONG_LANE, EXP_LEVEL_TOP, EXP_LOW_DC, EXP_GAIN_WRITE, EXP_ITEMS
 };
 /* 2 (2026-11-14): AUTO OUTPUT's values swapped to OFF/ON, OFF the baseline
  * (operator: every applied word is a verified ~5 ms restart, unproven on a
@@ -43,6 +43,7 @@ static const experimental_item_t experimental_items[EXP_ITEMS] = {
      * gain row may carry; behind an external LNA it sets the highest row. */
     {"LEVEL TOP", 4, {"9", "12", "16", "6"}},
     {"LOW DC", 2, {"ON", "OFF"}},          /* calibration_dc.c: DC hold and servo on the rows under the DC table */
+    {"GAIN WRITE", 2, {"VENDOR", "DIRECT"}},   /* phy.c "direct gain write"; console g */
 };
 typedef struct { uint8_t version, value[EXP_ITEMS]; } experimental_blob_t;
 /* Reject the entire blob on invalid data; never load half an experiment. */

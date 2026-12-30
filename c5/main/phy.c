@@ -413,6 +413,98 @@ static void pin_bank1(uint16_t live[PBUS_BLOCKS][2])
     }
 }
 
+/* ---- direct gain write ----
+ * rf_set_gain() leaves debug mode for every gain write: phy_pbus_workmode()
+ * forces G50 for ~2 us, then clears the force bit, and the old and the new
+ * row run on the chip's own DC until the hold is back (disassembly of the
+ * pinned libphy, 2026-12-28). Within one RF stage only the BB, fine and DC
+ * words differ, so a held row can move to another one without leaving debug
+ * mode. The words of a row are the chip's own, read back in work mode at a
+ * vendor-path write of that row (phy_dco_hold) and never assumed: the first
+ * visit to a row always takes the vendor path. */
+#define GAIN_WORD_ROW0 30u
+#define GAIN_WORD_ROWS 54u   /* G30..G83 */
+#define GAIN_DIRECT_FAILS 3u
+enum { GW_BB1, GW_BB2, GW_FINE1, GW_FINE2, GW_RF1, GW_RF2, GW_WORDS };
+static const uint8_t s_gw_block[GW_WORDS] = {0, 0, 1, 1, 8, 8}, s_gw_bank[GW_WORDS] = {1, 2, 1, 2, 1, 2};
+static uint16_t s_gain_words[GAIN_WORD_ROWS][GW_WORDS];
+static uint64_t s_gain_words_ok;
+static uint32_t s_gain_direct[PHY_GAIN_DIRECT_RESULTS];
+static unsigned s_gain_direct_fails;
+
+static bool gain_words_known(unsigned gain)
+{
+    return gain >= GAIN_WORD_ROW0 && gain < GAIN_WORD_ROW0 + GAIN_WORD_ROWS &&
+           ((s_gain_words_ok >> (gain - GAIN_WORD_ROW0)) & 1u);
+}
+
+/* live: read in work mode, before enter_debug(). */
+static void gain_words_learn(uint16_t live[PBUS_BLOCKS][2])
+{
+    const uint32_t forced = *(volatile uint32_t *)0x600A702Cu;
+    const unsigned gain = (forced >> 24) & 0xffu;
+    if (!(forced & (1u << 23)) || gain < GAIN_WORD_ROW0 || gain >= GAIN_WORD_ROW0 + GAIN_WORD_ROWS) return;
+    for (unsigned w = 0; w < GW_WORDS; ++w)
+        s_gain_words[gain - GAIN_WORD_ROW0][w] = live[s_gw_block[w]][s_gw_bank[w] - 1u];
+    s_gain_words_ok |= 1ull << (gain - GAIN_WORD_ROW0);
+}
+
+/* The learned words are the row the gain table describes (as phy_dco_try_pair). */
+static bool gain_words_match(const uint16_t w[GW_WORDS], uint32_t packed)
+{
+    return w[GW_RF1] == (packed >> 12) && (w[GW_BB2] & 127u) == ((packed >> 4) & 127u) &&
+           ((w[GW_BB2] & ~127u) == 0u || (w[GW_BB2] & ~127u) == 0x100u) && w[GW_FINE2] == (0xd0u | (packed & 7u));
+}
+
+static bool gain_words_live(const uint16_t w[GW_WORDS])
+{
+    for (unsigned k = 0; k < GW_WORDS; ++k)
+        if (phy_pbus_rd(s_gw_block[k], s_gw_bank[k]) != w[k]) return false;
+    return true;
+}
+
+static bool bank1_in_span(unsigned gain) { return gain >= s_bank1_lo && gain <= s_bank1_hi; }
+
+static phy_gain_direct_result_t gain_direct(uint8_t from, uint32_t from_packed, uint8_t to, uint32_t to_packed,
+                                            const int code[2])
+{
+    if (s_gain_direct_fails >= GAIN_DIRECT_FAILS) return PHY_GAIN_DIRECT_DISABLED;
+    if (!s_dco_held) return PHY_GAIN_DIRECT_NOT_HELD;
+    if (!gain_words_known(from) || !gain_words_known(to)) return PHY_GAIN_DIRECT_UNKNOWN_ROW;
+    const uint16_t *a = s_gain_words[from - GAIN_WORD_ROW0], *b = s_gain_words[to - GAIN_WORD_ROW0];
+    if (!gain_words_match(a, from_packed) || !gain_words_match(b, to_packed)) return PHY_GAIN_DIRECT_UNKNOWN_ROW;
+    /* Bank 1 (DC words) belongs to the RF stage and the pinned gain span. */
+    if (a[GW_RF1] != b[GW_RF1] || a[GW_RF2] != b[GW_RF2] || bank1_in_span(from) != bank1_in_span(to))
+        return PHY_GAIN_DIRECT_OTHER_STAGE;
+    const uint32_t forced = *(volatile uint32_t *)0x600A702Cu;
+    const uint16_t bank1[2] = {phy_pbus_rd(2, 1), phy_pbus_rd(3, 1)};
+    if (!(forced & (1u << 23)) || (forced >> 24) != from || !gain_words_live(a)) return PHY_GAIN_DIRECT_LIVE_DIFFERS;
+
+    /* The BB step (6 dB) and the fine step (up to 4 dB) mostly oppose each
+     * other: the word that lowers the gain goes first, so the state between
+     * two writes never exceeds the higher of the two rows. */
+    static const uint8_t up[4] = {GW_FINE1, GW_FINE2, GW_BB1, GW_BB2}, down[4] = {GW_BB1, GW_BB2, GW_FINE1, GW_FINE2};
+    const uint8_t *order = to > from ? up : down;
+    for (unsigned k = 0; k < 4u; ++k)
+        if (a[order[k]] != b[order[k]])
+            phy_pbus_force_test(s_gw_block[order[k]], s_gw_bank[order[k]], b[order[k]]);
+    if (code[0] != s_dco_codes[0]) phy_pbus_force_test(2, 2, (uint32_t)code[0]);
+    if (code[1] != s_dco_codes[1]) phy_pbus_force_test(3, 2, (uint32_t)code[1]);
+    /* The index register follows, for the row a later release returns to
+     * (pbus_workmode_keep_gain) and for pin_bank1. Before the readback: a
+     * chip that loads the row in debug mode shows up there. */
+    phy_force_rx_gain(true, to);
+    if (!gain_words_live(b) || phy_pbus_rd(2, 2) != code[0] || phy_pbus_rd(3, 2) != code[1] ||
+        phy_pbus_rd(2, 1) != bank1[0] || phy_pbus_rd(3, 1) != bank1[1]) {
+        ++s_gain_direct_fails;
+        return PHY_GAIN_DIRECT_READBACK;
+    }
+    s_dco_codes[0] = code[0];
+    s_dco_codes[1] = code[1];
+    s_gain_direct_fails = 0;
+    return PHY_GAIN_DIRECT_OK;
+}
+
 static void enter_debug(uint16_t live[PBUS_BLOCKS][2])
 {
     pin_bank1(live);
@@ -635,6 +727,7 @@ esp_err_t phy_dco_hold(int code_i, int code_q)
     phy_observation_changed();
     uint16_t live[PBUS_BLOCKS][2];
     read_live(live);
+    gain_words_learn(live);
     enter_debug(live);
     s_dco_codes[0] = code_i;
     s_dco_codes[1] = code_q;
@@ -657,6 +750,41 @@ bool phy_dco_release(void)
     s_dco_held = false;
     lock_give();
     return true;
+#endif
+}
+
+bool phy_gain_direct(uint8_t from, uint32_t from_packed, uint8_t to, uint32_t to_packed, const int code[2])
+{
+#ifndef C5VRX_PHY_PINNED
+    (void)from; (void)from_packed; (void)to; (void)to_packed; (void)code;
+    return false;
+#else
+    if (!code || code[0] < 0 || code[0] > 511 || code[1] < 0 || code[1] > 511) return false;
+    lock_take();
+    const phy_gain_direct_result_t result = gain_direct(from, from_packed, to, to_packed, code);
+    ++s_gain_direct[result];
+    lock_give();
+    return result == PHY_GAIN_DIRECT_OK;
+#endif
+}
+
+void phy_gain_words_reset(void)
+{
+#ifdef C5VRX_PHY_PINNED
+    lock_take();
+    s_gain_words_ok = 0;
+    lock_give();
+#endif
+}
+
+unsigned phy_gain_direct_status(uint32_t count[PHY_GAIN_DIRECT_RESULTS])
+{
+#ifdef C5VRX_PHY_PINNED
+    memcpy(count, s_gain_direct, sizeof(s_gain_direct));
+    return (unsigned)__builtin_popcountll(s_gain_words_ok);
+#else
+    memset(count, 0, PHY_GAIN_DIRECT_RESULTS * sizeof(count[0]));
+    return 0;
 #endif
 }
 

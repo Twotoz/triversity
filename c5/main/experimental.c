@@ -29,10 +29,11 @@ void experimental_load(void)
 {
     experimental_blob_t b = {.version = EXP_VERSION};
     /* Items are appended, never reordered: an older, shorter blob keeps its
-     * experiments and the newer items start on their baseline (before LOW
-     * DC: one byte shorter; before LEVEL TOP: two; before STRONG LANE: three;
-     * before AUTO OUTPUT: four; before Clock Pin D10: five). */
-    for (unsigned missing = 0; missing <= 5u; ++missing) {
+     * experiments and the newer items start on their baseline (before GAIN
+     * WRITE: one byte shorter; before LOW DC: two; before LEVEL TOP: three;
+     * before STRONG LANE: four; before AUTO OUTPUT: five; before Clock Pin
+     * D10: six). */
+    for (unsigned missing = 0; missing <= 6u; ++missing) {
         memset(&b, 0, sizeof(b));
         if (blob_load("exp", &b, sizeof(b) - missing)) break;
         b = (experimental_blob_t){.version = EXP_VERSION};

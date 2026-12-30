@@ -437,6 +437,25 @@ void dco_post_gain(uint8_t g)
     }
 }
 
+/* EXPERIMENTAL > GAIN WRITE = DIRECT (rf_set_gain): the new row's words and
+ * its trimmed DC pair in one go, inside the hold. A low row needs its base
+ * codes first, which can only be read in work mode (dco_low_codes); a PHY
+ * experiment is undone and redone around every vendor-path write, so it keeps
+ * that path. */
+bool dco_direct_gain(uint8_t from, uint8_t to)
+{
+    if (!experimental_get(EXP_GAIN_WRITE) || receiver_paused() || experimental_transfer_active()) return false;
+    if (to < s_dco.lo && to < DC_SERVO_ROW0 && (dc_low_stage(to) < 0 || !low_base_ok(to))) return false;
+    arc_gain_tuple_t a, b;
+    int code[2];
+    bool preset;
+    if (!arc_gain_tuple_decode(rf_gain_table(), from, &a) || !arc_gain_tuple_decode(rf_gain_table(), to, &b) ||
+        !dco_hold_codes(to, code, &preset) || !phy_gain_direct(from, a.packed_state, to, b.packed_state, code)) return false;
+    ++s_dco_hook_holds;
+    s_dco_preset_holds += preset;
+    return true;
+}
+
 /* Sampling-phase probes run with the gain worker paused, where the post-gain
  * hook stays silent: hold the current gain's codes explicitly so the scan
  * sees the same DC as live video. */

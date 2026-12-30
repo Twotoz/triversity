@@ -47,6 +47,9 @@ bool rf_set_gain(uint8_t gain, uint32_t expected_generation);
 void rf_force_gain(uint8_t gain);           /* caller owns the receiver */
 /* Called after every gain write and PHY restore (DC hold re-assert). */
 void rf_set_post_gain_hook(void (*hook)(uint8_t gain));
+/* Tried first by rf_set_gain (not by rf_force_gain): true when the hook put
+ * the new row and its DC in force itself (dco_direct_gain). */
+void rf_set_direct_gain_hook(bool (*hook)(uint8_t from, uint8_t to));
 const arc_gain_table_t *rf_gain_table(void);
 /* Rows checked against the PHY's AGC memory at the last table capture, how many
  * matched, and the first differing row (-1 none); checked = 0: not checked. */

@@ -90,6 +90,7 @@ void rf_request_agc(bool native)
     esp_restart();
 }
 static void (*volatile s_post_gain_hook)(uint8_t gain);
+static bool (*volatile s_direct_gain_hook)(uint8_t from, uint8_t to);
 static rf_filter_t s_filter = {PHY_FILTER_CALIBRATED, 0, false};
 
 static esp_err_t lock_rx_only(void)
@@ -387,6 +388,7 @@ void rf_bank1_check(bool print)
 static void capture_table(void)
 {
     arc_phy_capture_gain_table(&s_table);
+    phy_gain_words_reset();
     check_table_against_hw();
     rf_bank1_check(false);
     ++s_table_generation;
@@ -464,6 +466,13 @@ bool rf_set_gain(uint8_t gain, uint32_t expected_generation)
      * re-write the same gain 50-100 times a second; seen as rolling). */
     if (gain == s_rf_gain && phy_dco_held()) { phy_end_actuator(); return true; }
     phy_observation_changed();
+    /* GAIN WRITE = DIRECT: the held row moves to the new one inside the DC
+     * hold; false leaves the vendor path below to do it. */
+    if (s_direct_gain_hook && s_direct_gain_hook(s_rf_gain, gain)) {
+        s_rf_gain = gain;
+        phy_end_actuator();
+        return true;
+    }
     experimental_phy_prepare_restore();
     (void)phy_dco_release();          /* a held hold keeps PBUS in debug mode */
     phy_force_rx_gain(true, gain);
@@ -488,6 +497,7 @@ void rf_force_gain(uint8_t gain)
 }
 
 void rf_set_post_gain_hook(void (*hook)(uint8_t gain)) { s_post_gain_hook = hook; }
+void rf_set_direct_gain_hook(bool (*hook)(uint8_t from, uint8_t to)) { s_direct_gain_hook = hook; }
 const arc_gain_table_t *rf_gain_table(void) { return &s_table; }
 uint32_t rf_table_generation(void) { return s_table_generation; }
 

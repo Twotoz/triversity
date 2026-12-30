@@ -18,28 +18,33 @@ module marker_rx (
     output reg  [15:0] payload = 16'd0,
     output reg  [15:0] count       // markers decoded (status)
 );
-    localparam HOLD = 8'd48, INVAL = 10'd600, TIMEOUT = 9'd300;
+    // Held 48 samples, invalid for 600, timeout after 300: only the end of each
+    // count matters, so the counters are LFSRs (XNOR, from 0) without carry
+    // chains. The constants are their states after that many steps.
+    localparam [5:0] HOLD = 6'h04, HOLD_PAST = 6'h09;
+    localparam [9:0] INVAL_END = 10'h2d4;
+    localparam [8:0] TIMEOUT = 9'h1a7;
     // ---- 128-sample delay of the stream and of its valid flag -----------
     (* ram_style = "block" *) reg [5:0] mem [0:127];   // BSRAM (read before write)
     integer     mi;
     initial for (mi = 0; mi < 128; mi = mi + 1) mem[mi] = 6'd0;
     reg [6:0]   wp = 7'd0;
     reg [127:0] vsr = {128{1'b1}};
-    reg [9:0]   inval = 10'd0;
+    reg [9:0]   inval = INVAL_END;
     reg         hit = 1'b0;
     always @(posedge clk) begin
         raw_d <= mem[wp];
         mem[wp] <= raw;
         wp <= wp + 7'd1;
-        vsr <= hit ? {vsr[126:64], 65'd0} : {vsr[126:0], inval == 10'd0};
+        vsr <= hit ? {vsr[126:64], 65'd0} : {vsr[126:0], inval == INVAL_END};
         valid_d <= vsr[127];
-        if (rst) inval <= 10'd0;
-        else if (hit) inval <= INVAL;
-        else if (inval != 10'd0) inval <= inval - 10'd1;
+        if (rst) inval <= INVAL_END;
+        else if (hit) inval <= 10'd0;
+        else if (inval != INVAL_END) inval <= {inval[8:0], ~(inval[9] ^ inval[6])};
     end
     // ---- run length and decode ---------------------------------------------
     reg [5:0] prev = 6'd0;
-    reg [7:0] run = 8'd0;
+    reg [5:0] run = 6'd0;                // stops one past HOLD
     reg [2:0] stage = 3'd0;              // 0 idle, 1 expect 0x07, 2..5 payload words
     reg [8:0] age = 9'd0;
     reg [15:0] sh = 16'd0;
@@ -49,10 +54,10 @@ module marker_rx (
         ev  <= 1'b0;
         hit <= 1'b0;
         prev <= raw;
-        run  <= raw != prev ? 8'd0 : (run == 8'hff ? run : run + 8'd1);
+        run  <= raw != prev ? 6'd0 : (run == HOLD_PAST ? run : {run[4:0], ~(run[5] ^ run[4])});
         if (rst) begin stage <= 3'd0; count <= 16'd0; age <= 9'd0; end
         else begin
-            age <= stage == 3'd0 ? 9'd0 : age + 9'd1;
+            age <= stage == 3'd0 ? 9'd0 : {age[7:0], ~(age[8] ^ age[4])};
             if (stage != 3'd0 && age == TIMEOUT) stage <= 3'd0;
             else if (held) begin
                 case (stage)

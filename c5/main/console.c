@@ -62,8 +62,9 @@ static void status(void)
     receiver_pause_print();
 }
 
-/* 8190 contiguous IQ bytes as hex lines (tools/capture_iq_snapshot.py). */
-static void snapshot(void)
+/* 8190 contiguous IQ bytes as hex lines (tools/capture_iq_snapshot.py).
+ * across_write (K): the same record with one live gain write inside it. */
+static void snapshot(bool across_write)
 {
     if (receiver_paused()) { printf("IQSNAP_REFUSED context_busy\n"); return; }
     uint8_t *raw = malloc(C5V4_LEVEL_SAMPLE_BYTES);
@@ -71,15 +72,20 @@ static void snapshot(void)
     uint32_t epoch = s_gain_epoch;
     int64_t now = esp_timer_get_time();
     bool settled = now - s_last_gain_write_us >= 500 && s_gain.state != DG_SETTLE;
-    if (!settled || !copy_snapshot(raw) || epoch != s_gain_epoch) {
+    gain_write_capture_t w = {0};
+    if (across_write ? !receiver_gain_write_capture(raw, &w) :
+        !settled || !copy_snapshot(raw) || epoch != s_gain_epoch) {
         free(raw);
         printf("IQSNAP_REFUSED stale_or_settling\n");
         return;
     }
     uint32_t hash = 2166136261u;
     for (unsigned k = 0; k < C5V4_LEVEL_SAMPLE_BYTES; ++k) hash = (hash ^ raw[k]) * 16777619u;
-    printf("IQSNAP_BEGIN bytes=%u rate_hz=%u format=Ihigh_Qlow gain=%u lane=2 freq_mhz=%u fnv1a=%08lx fw=%s\n",
-           C5V4_LEVEL_SAMPLE_BYTES, IQ_RATE_HZ, s_current_gain, rf_frequency_mhz(), (unsigned long)hash, firmware_id());
+    printf("IQSNAP_BEGIN bytes=%u rate_hz=%u format=Ihigh_Qlow gain=%u lane=2 freq_mhz=%u fnv1a=%08lx fw=%s",
+           C5V4_LEVEL_SAMPLE_BYTES, IQ_RATE_HZ, across_write ? w.from : s_current_gain, rf_frequency_mhz(),
+           (unsigned long)hash, firmware_id());
+    if (across_write) printf(" to_gain=%u path=%s write_at=%d write_us=%d", w.to, w.direct ? "direct" : "vendor", w.write_at, w.write_us);
+    printf("\n");
     static const char hex[] = "0123456789abcdef";
     char line[513];
     for (unsigned offset = 0; offset < C5V4_LEVEL_SAMPLE_BYTES; offset += 256) {
@@ -103,6 +109,7 @@ static void help(void)
            "  G gain model LEVEL -> ULTRA -> RSSI -> MAX -> fixed (automatic models kept across reboots),\n"
            "  c next channel, b next band, a AFC on/off, d digital RX filter mode, f analog filter AUTO/NARROW/NORMAL/WIDE,\n"
            "  A live VTX profile switch on/off, Q bench gain-pair sweep,\n"
+           "  g gain write VENDOR <-> DIRECT (saved), K IQ snapshot across one live gain write (three rows down and back),\n"
            "  F calibrate the current filter, B full RF optimisation (ground only),\n"
            "  L IQ LED on/off (Q sign copy on the user LED), ! one bench RX sampling-phase slip, ` reboot to USB download (flashing).\n"
            "  N toggle experimental native AGC ownership and reboot,\n"
@@ -144,7 +151,8 @@ static void console_task(void *arg)
         while (xQueueReceive(s_keys, &c, pdMS_TO_TICKS(100)) == pdTRUE) {
             switch (c) {
             case 'T': status(); break;
-            case 'I': snapshot(); break;
+            case 'I': snapshot(false); break;
+            case 'K': snapshot(true); break;
             case 'F': filter_request(); break;
             case 'B': filter_request_full(); break;
             case 'C': calibration_dump_request(); break;
@@ -155,7 +163,7 @@ static void console_task(void *arg)
             case '!': rx_clock_slip(1); printf("SLIP bench: one RX sampling-phase slip (T SPHASE shows the new excess)\n"); break;
             case 'Y': case 'W': case 'X': flightlog_console((char)c); break;
             case 'h': case '?': help(); break;
-            case 'G': case 'N': case 'Q': case 'f': case 'c': case 'b': case 'a': case 'd': case 'A': {
+            case 'G': case 'g': case 'N': case 'Q': case 'f': case 'c': case 'b': case 'a': case 'd': case 'A': {
                 int command = c;
                 if (s_commands) (void)xQueueSend(s_commands, &command, 0);
                 break;

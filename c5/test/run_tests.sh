@@ -25,4 +25,5 @@ $CC test_agc_options.c $M/agc.c -lm -o /tmp/test_agc_options && run /tmp/test_ag
 $CC test_agc_ultra.c $M/agc.c -lm -o /tmp/test_agc_ultra && run /tmp/test_agc_ultra
 $CC test_agc_strong.c $M/agc.c $M/gain.c $M/arc_phy.c -lm -o /tmp/test_agc_strong && run /tmp/test_agc_strong
 $CC test_fold_radius.c $M/agc.c -lm -o /tmp/test_fold_radius && run /tmp/test_fold_radius
+python3 test_gain_direct_runtime.py
 echo "ALL HOST TESTS PASSED"

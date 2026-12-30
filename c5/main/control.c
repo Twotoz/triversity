@@ -181,6 +181,7 @@ static void command(int c)
     case 'G':
         if (rf_native_agc()) { puts("GAIN native (EXP); use FPGA Signal or N to restore Direct Gain"); return; }
         receiver_set_gain_mode(receiver_gain_mode_next(receiver_gain_mode()), true); prefs_save(); return;
+    case 'g': (void)experimental_set(EXP_GAIN_WRITE, !experimental_get(EXP_GAIN_WRITE)); return;   /* saved; VENDOR is the baseline */
     case 'N': rf_request_agc(!rf_native_agc()); return;
     case 'Q': if (!rf_native_agc()) receiver_pair_sweep_toggle(); return;   /* bench: the real gain step of every table row pair */
     case 'f': (void)profile_select_cycle(); prefs_save(); return;

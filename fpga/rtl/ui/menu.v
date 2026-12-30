@@ -115,34 +115,41 @@ module menu #(parameter CLK_HZ = 33750000, parameter HAS_DVR = 1) (
     reg       g_loaded;                  // Direct Gain and AFC taken from a C5 (marker 8)
     reg native_requested, owner_set;
     assign gain_model = owner_set ? (native_requested ? 3'd3 : 3'd4) : direct_model == 2'd1 ? 3'd5 : direct_model == 2'd2 ? 3'd2 : 3'd0;
+    // Heard within 3000 ms: a flag and an LFSR (XNOR, from 0) that steps each ms.
+    // Only its end counts, so it needs no carry chain or magnitude comparator.
+    // AGE_LAST: the state after 2999 steps.
+    localparam [11:0] AGE_LAST = 12'he99;
+    function [11:0] age_step; input [11:0] a; age_step = {a[10:0], ~(a[11] ^ a[5] ^ a[3] ^ a[0])}; endfunction
     reg [11:0] owner_age [0:2];           // age of the actual mode, independently of other markers
-    reg [11:0] st_age [0:2];             // ms since the last marker, saturating
+    reg [11:0] st_age [0:2];             // ms since the last marker
+    reg [2:0]  fresh, owner_fresh;
     reg [3:0]  btn; reg btn_ev;
     integer k;
     always @(posedge clk) begin
         btn_ev <= 1'b0;
         if (rst) begin
-            for (k = 0; k < 3; k = k + 1) begin owner_age[k] <= 12'hfff; st_age[k] <= 12'hfff; st_sig[k] <= 7'd0; st_gain[k] <= 8'd0; st_cn[k] <= 12'd0; st_flags[k] <= 8'd0; end
+            fresh <= 3'd0; owner_fresh <= 3'd0;
+            for (k = 0; k < 3; k = k + 1) begin owner_age[k] <= 12'd0; st_age[k] <= 12'd0; st_sig[k] <= 7'd0; st_gain[k] <= 8'd0; st_cn[k] <= 12'd0; st_flags[k] <= 8'd0; end
         end else begin
             if (ms) for (k = 0; k < 3; k = k + 1) begin
-                if (st_age[k] != 12'hfff) st_age[k] <= st_age[k] + 12'd1;
-                if (owner_age[k] != 12'hfff) owner_age[k] <= owner_age[k] + 12'd1;
+                st_age[k] <= age_step(st_age[k]);
+                owner_age[k] <= age_step(owner_age[k]);
+                if (st_age[k] == AGE_LAST) fresh[k] <= 1'b0;
+                if (owner_age[k] == AGE_LAST) owner_fresh[k] <= 1'b0;
             end
             if (mk_ev && mk_src_a != 2'd3) begin
-                st_age[mk_src_a] <= 12'd0;
+                st_age[mk_src_a] <= 12'd0; fresh[mk_src_a] <= 1'b1;
                 case (mk_pl_a[15:12])
                     4'd1: begin btn <= mk_pl_a[3:0] | {mk_pl_a[4], 3'b0}; btn_ev <= 1'b1; end
                     4'd2: st_gain[mk_src_a] <= mk_pl_a[7:0];
                     4'd3: st_cn[mk_src_a] <= mk_pl_a[11:0];
-                    4'd4: begin st_flags[mk_src_a] <= mk_pl_a[7:0]; owner_age[mk_src_a] <= 12'd0; end
+                    4'd4: begin st_flags[mk_src_a] <= mk_pl_a[7:0]; owner_age[mk_src_a] <= 12'd0; owner_fresh[mk_src_a] <= 1'b1; end
                     4'd6: st_sig[mk_src_a] <= mk_pl_a[6:0] > 7'd100 ? 7'd100 : mk_pl_a[6:0];
                     default: ;
                 endcase
             end
         end
     end
-    wire [2:0] fresh = {st_age[2] < 12'd3000, st_age[1] < 12'd3000, st_age[0] < 12'd3000};
-    wire [2:0] owner_fresh = {owner_age[2] < 12'd3000, owner_age[1] < 12'd3000, owner_age[0] < 12'd3000};
     wire [2:0] native_applied = owner_fresh & {st_flags[2][7], st_flags[1][7], st_flags[0][7]};
     wire native_value = owner_set ? native_requested : |native_applied;
     wire native_pending = owner_set && (!(|fresh) ||

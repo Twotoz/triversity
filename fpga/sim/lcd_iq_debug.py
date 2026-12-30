@@ -182,7 +182,7 @@ def show_capture(capture, previous_fields=None):
     print(f'#{capture["id"]} {capture["tick"] / SAMPLE_RATE:.3f}s [{event}] '
           f'{"PAL" if bits(mix, 30) else "NTSC"} lock={bits(mix,31)} '
           f'IQ source={capture["force"]} weights A/B/C={weights} '
-          f'fallback={bits(mix,24,2)} pll={"kp1/2" if bits(capture["quality"], 12) else "kp1/4"}'
+          f'fallback={("0", "1 (B)", "2 (C)", "3 (B+C on B)")[bits(mix,24,2)]} pll={"kp1/2" if bits(capture["quality"], 12) else "kp1/4"}'
           f' ({capture["kp_mode"]}) missed={capture["missed"]}')
     print(f'  burst={burst["burst_amp"]} porch={burst["porch_noise"]} '
           f'phase={burst["phase_ok"]} H={burst["h_sync"]} valid={burst["burst_valid"]} muted={burst["muted"]} '

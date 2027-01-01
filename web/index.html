@@ -176,17 +176,35 @@
         </div>
         <div id="webusbWarning" class="warning" role="status" hidden>Flashing the Tang needs WebUSB, in a desktop Chrome or Edge. You can still download the bitstream here.</div>
         <div class="panel">
-          <div class="field-pair">
-            <div class="field">
-              <label for="fpgaRelease">Version</label>
-              <select id="fpgaRelease" class="form-control"><option value="">Loading Triversity builds…</option></select>
-            </div>
-            <div class="field">
-              <label for="fpgaBuild">Build</label>
-              <select id="fpgaBuild" class="form-control"></select>
-            </div>
+          <div class="sources" role="group" aria-label="Bitstream source">
+            <button type="button" id="fpgaTabRelease" aria-pressed="true" class="source-button active">Triversity</button>
+            <button type="button" id="fpgaTabLocal" aria-pressed="false" class="source-button">Local File</button>
           </div>
-          <p class="hint" id="fpgaBuildInfo"></p>
+          <div id="fpgaPaneRelease" class="tab-pane active">
+            <div class="field-pair">
+              <div class="field">
+                <label for="fpgaRelease">Version</label>
+                <select id="fpgaRelease" class="form-control"><option value="">Loading Triversity builds…</option></select>
+              </div>
+              <div class="field">
+                <label for="fpgaBuild">Build</label>
+                <select id="fpgaBuild" class="form-control"></select>
+              </div>
+            </div>
+            <p class="hint" id="fpgaBuildInfo"></p>
+          </div>
+          <div id="fpgaPaneLocal" class="tab-pane">
+            <div class="dropzone" id="fpgaDropzone">
+              <p>Drag &amp; drop an FPGA bitstream (<strong>.fs</strong>) here</p>
+              <span class="text-muted">or</span>
+              <button type="button" id="btnBrowseFpga" class="action">Browse file</button>
+              <input type="file" id="fpgaLocalFile" accept=".fs" class="file-input" tabindex="-1">
+            </div>
+            <div id="fpgaLocalDetails" class="info-box" hidden>
+              <div class="info-row"><span class="info-label">File</span><span class="info-value" id="fpgaLocalName">-</span></div>
+            </div>
+            <p id="fpgaLocalError" class="warning" role="alert" hidden></p>
+          </div>
           <label class="check"><input type="checkbox" id="fpgaTest"><span>Test only: run it until the next power-up, keep the build in the flash</span></label>
           <div class="flash-actions">
             <a id="fpgaDownload" class="action link-action" href="#" download>Download .fs</a>

@@ -63,7 +63,8 @@ const BITSTREAMS = [
   ['triversity_hdmi_debug.fs', 'HDMI-DEBUG', 'HDMI with a live status on the Tang\'s USB serial.'],
 ];
 const currentFpga = () => releases[parseInt($('fpgaRelease').value, 10)] || null;
-const fpgaAsset = () => asset(currentFpga(), $('fpgaBuild').value);
+let fpgaSource = 'release', localFs = null;   // localFs: { name, bits } of a checked local .fs
+const fpgaAsset = () => (fpgaSource === 'local' ? localFs : asset(currentFpga(), $('fpgaBuild').value));
 // the FPGA section: its own version, one build, one button
 function showFpga() {
   const rel = currentFpga(), sel = $('fpgaBuild'), keep = sel.value;
@@ -80,11 +81,12 @@ function showFpga() {
 }
 function showFpgaBuild() {
   const f = fpgaAsset(), b = BITSTREAMS.find(x => x[0] === $('fpgaBuild').value);
-  const test = $('fpgaTest').checked;
+  const test = $('fpgaTest').checked, local = fpgaSource === 'local';
   $('fpgaBuildInfo').textContent = b ? b[2] : '';
-  $('fpgaDownload').href = f ? assetUrl(f) : '#';
+  $('fpgaDownload').hidden = local;
+  $('fpgaDownload').href = f && !local ? assetUrl(f) : '#';
   $('fpgaDownload').toggleAttribute('aria-disabled', !f);
-  $('fpgaCli').hidden = !f;
+  $('fpgaCli').hidden = !f || local;
   $('fpgaCommand').textContent = f ? `openFPGALoader -b tangnano20k ${test ? '' : '-f '}${f.name}` : '';
   $('btnFpga').textContent = test ? 'Load into the Tang' : 'Flash FPGA';
   $('btnFpga').disabled = busy || !f || !webUsbAvailable();
@@ -92,6 +94,54 @@ function showFpgaBuild() {
 $('fpgaBuild').addEventListener('change', showFpgaBuild);
 $('fpgaTest').addEventListener('change', showFpgaBuild);
 $('fpgaRelease').addEventListener('change', showFpga);
+// a local .fs: the Gowin text format, lines of 0 and 1 (Gowin's own tools put // comments first).
+// Its 0x06 command holds the JTAG ID the bitstream is for
+const TANG_IDCODE = 0x0000081b;
+function checkFs(bits) {
+  const head = new TextDecoder().decode(bits.subarray(0, 65536));
+  const lines = head.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('//'));
+  lines.pop();                             // may be cut off
+  if (!lines.length || !lines.every(l => /^[01]+$/.test(l))) throw new Error('This is not a Gowin .fs bitstream.');
+  const id = lines.map(l => /^00000110[01]{24}([01]{32})$/.exec(l)).find(Boolean);
+  if (!id) throw new Error('This .fs names no FPGA: it is incomplete or not a Tang Nano 20K bitstream.');
+  const code = parseInt(id[1], 2);
+  if (code !== TANG_IDCODE) {
+    throw new Error(`This .fs is for another FPGA (ID 0x${code.toString(16).padStart(8, '0')}); the Tang Nano 20K is 0x0000081b.`);
+  }
+}
+async function takeFs(f) {
+  if (!f) return;
+  localFs = null;
+  let error = '';
+  try {
+    const bits = new Uint8Array(await f.arrayBuffer());
+    checkFs(bits);
+    localFs = { name: f.name, bits };
+    $('fpgaLocalName').textContent = `${f.name} (${f.size.toLocaleString()} bytes)`;
+  } catch (e) { error = `${f.name}: ${e.message || e}`; }
+  $('fpgaLocalDetails').hidden = !localFs;
+  $('fpgaLocalError').hidden = !error;
+  $('fpgaLocalError').textContent = error;
+  showFpgaBuild();
+}
+function setFpgaSource(which) {
+  fpgaSource = which;
+  for (const [tab, pane, name] of [['fpgaTabRelease', 'fpgaPaneRelease', 'release'], ['fpgaTabLocal', 'fpgaPaneLocal', 'local']]) {
+    $(tab).classList.toggle('active', which === name);
+    $(tab).setAttribute('aria-pressed', String(which === name));
+    $(pane).classList.toggle('active', which === name);
+  }
+  showFpgaBuild();
+}
+$('fpgaTabRelease').addEventListener('click', () => setFpgaSource('release'));
+$('fpgaTabLocal').addEventListener('click', () => setFpgaSource('local'));
+$('btnBrowseFpga').addEventListener('click', () => $('fpgaLocalFile').click());
+// cleared after each pick, so a rebuilt file of the same name can be picked again
+$('fpgaLocalFile').addEventListener('change', e => { takeFs(e.target.files[0]); e.target.value = ''; });
+const fdz = $('fpgaDropzone');
+fdz.addEventListener('dragover', e => { e.preventDefault(); fdz.classList.add('dragover'); });
+fdz.addEventListener('dragleave', () => fdz.classList.remove('dragover'));
+fdz.addEventListener('drop', e => { e.preventDefault(); fdz.classList.remove('dragover'); takeFs(e.dataTransfer.files[0]); });
 function showRelease() {
   const rel = current();
   $('infoName').textContent = rel ? (rel.name || rel.tag) : '-';
@@ -305,10 +355,13 @@ $('btnFpga').addEventListener('click', async () => {
   try {
     fpgaProgress(0, 'Opening Tang Nano 20K USB interface…');
     const tang = await connectTang();
-    fpgaProgress(0, 'downloading');
-    const r = await fetch(assetUrl(f));
-    if (!r.ok) throw new Error(`${f.name}: HTTP ${r.status}`);
-    const bits = new Uint8Array(await r.arrayBuffer());
+    let bits = f.bits?.slice();              // a local file: a copy, the worker takes it over
+    if (!bits) {
+      fpgaProgress(0, 'downloading');
+      const r = await fetch(assetUrl(f));
+      if (!r.ok) throw new Error(`${f.name}: HTTP ${r.status}`);
+      bits = new Uint8Array(await r.arrayBuffer());
+    }
     fpgaLog(`${toFlash ? 'Writing' : 'Loading'} ${f.name} (${bits.length} bytes)…`);
     fpgaProgress(0, toFlash ? 'Starting flash programmer…' : 'Starting SRAM load…');
     await programTang(tang, bits, toFlash, fpgaLog, (p, t) => fpgaProgress(Math.min(100, Math.round(p)), t));

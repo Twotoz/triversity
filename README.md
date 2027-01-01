@@ -52,8 +52,8 @@ demodulates once and shows the picture with an on-screen menu.
 
 Use the [web flasher](https://twotoz.github.io/triversity/) in desktop Chrome
 or Edge to program each XIAO and the Tang Nano 20K over their own USB ports.
-For a downloaded FPGA bitstream, run the `openFPGALoader` command shown next
-to the download.
+**Local File** takes your own build: a `.bin` for the C5, a `.fs` for the Tang.
+Without the browser, run the `openFPGALoader` command shown next to the download.
 
 Gowin Programmer can reject the Apicula-generated `.fs` files with
 `different id-code`. The Tang Nano 20K has a `GW2AR-18C` and reports JTAG

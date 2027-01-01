@@ -93,7 +93,7 @@ summary { cursor: pointer; color: #b0b7c1; min-height: 32px; }
 .warning-box { display: flex; flex-direction: column; gap: 6px; }
 .release-metadata { border: 0; padding: 0; margin: 0 0 20px; }
 .info-box { margin: 8px 0 0; padding: 12px; background: var(--well); border: 1px solid var(--line); }
-#localFileDetails { margin-top: 12px; }
+#localFileDetails, #fpgaLocalDetails, #fpgaLocalError { margin-top: 12px; }
 .info-row { display: flex; gap: 12px; font-size: 12px; margin: 4px 0; }
 .info-label { width: 70px; flex-shrink: 0; color: var(--muted); }
 .info-value { min-width: 0; overflow-wrap: anywhere; }
@@ -105,6 +105,7 @@ summary { cursor: pointer; color: #b0b7c1; min-height: 32px; }
 .file-input { display: none; }
 .advanced-box .field { margin-top: 10px; }
 .flash-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); margin-top: 20px; padding-top: 20px; }
+#btnFpga { margin-left: auto; }
 .device-status { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
 .progress-container { margin-top: 16px; }
 .progress-labels { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; margin-bottom: 8px; }
